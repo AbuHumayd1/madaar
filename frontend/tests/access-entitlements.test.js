@@ -1,0 +1,125 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
+import { createServer } from 'vite'
+import { readFile } from 'node:fs/promises'
+import { institutionCapability, planLabel } from '../src/utils/institutionAccess.js'
+import { registerAccount } from '../src/services/onboarding.js'
+import { preferredPortalDestination } from '../src/utils/signInDestination.js'
+import postcss from 'postcss'
+
+const server = await createServer({ configLoader: 'runner', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] }, plugins: [{
+  name: 'access-fixtures', enforce: 'pre',
+  resolveId(id) { if (id.endsWith('/context/AuthContext.jsx')) return '\0access-auth'; if (id.endsWith('/context/WorkspaceContext.jsx')) return '\0access-workspace' },
+  load(id) { if (id === '\0access-auth') return 'export function useAuth(){return globalThis.__accessAuth}'; if (id === '\0access-workspace') return 'export function useWorkspace(){return globalThis.__accessWorkspace}' },
+}] })
+const { default: Setup } = await server.ssrLoadModule('/src/pages/public/OnboardingPage.jsx')
+const { PublicLocaleProvider } = await server.ssrLoadModule('/src/context/PublicLocaleContext.jsx')
+const { LanguageModeProvider } = await server.ssrLoadModule('/src/context/LanguageModeContext.jsx')
+const { default: Gate, PlanDetails } = await server.ssrLoadModule('/src/components/staff/InstitutionAccess.jsx')
+const { SignInPage } = await server.ssrLoadModule('/src/pages/public/PublicPages.jsx')
+await server.close()
+const render = (component, props, Provider = PublicLocaleProvider) => renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: ['/signup'] }, React.createElement(Provider, null, React.createElement(component, props))))
+
+test('signup renders only initial account fields in English and Arabic using existing setup', () => {
+  globalThis.__accessAuth = { user: null, loading: false }
+  globalThis.__accessWorkspace = { workspaces: [] }
+  const old = globalThis.localStorage
+  try {
+    for (const language of ['en', 'ar']) {
+      globalThis.localStorage = { getItem: () => language }
+      const html = render(Setup, { registration: true })
+      for (const field of ['first_name', 'last_name', 'email', 'password', 'password_confirmation']) assert.ok(html.includes(`name="${field}"`))
+      assert.doesNotMatch(html, /name="institution_type"|name="plan"/)
+      assert.match(html, /autoComplete="new-password"/i)
+      assert.ok(html.includes(language === 'ar' ? 'dir="rtl"' : 'dir="ltr"'))
+      assert.ok(html.includes(language === 'ar' ? 'إنشاء حسابك' : 'Create your account'))
+    }
+  } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
+})
+
+test('registration confirms authenticated account and never assumes success from malformed response', async () => {
+  const fields = { email: 'owner@example.test' }
+  const user = await registerAccount(async (url, options) => { assert.equal(url, 'auth/register/'); assert.equal(options.body, fields); return { user: { id: 2, email: fields.email } } }, fields)
+  assert.equal(user.id, 2)
+  await assert.rejects(registerAccount(async () => ({}), fields), /could not be confirmed/)
+  const source = await readFile(new URL('../src/pages/public/OnboardingPage.jsx', import.meta.url), 'utf8')
+  assert.match(source, /await register\(fields\)[\s\S]*?navigate\(setupDestination/)
+})
+
+test('capability UX uses authoritative decisions independently of commercial plan names', () => {
+  assert.equal(institutionCapability({ access: { plan: 'enterprise', capabilities: { student_portal_provisioning: { allowed: false } } } }, 'student_portal_provisioning').allowed, false)
+  assert.equal(institutionCapability({ access: { plan: 'growth', capabilities: { student_portal_provisioning: { allowed: true } } } }, 'student_portal_provisioning').allowed, true)
+  assert.equal(institutionCapability({}, 'unknown').allowed, false)
+  assert.equal(planLabel({ plan: 'starter' }), 'Starter')
+  assert.equal(planLabel({ managed_service: true }), 'Managed Examination')
+})
+
+test('pending institution shows saved setup and checkout guidance instead of operational children', () => {
+  const access = { state: 'pending', capabilities: { institution_core: { allowed: false } } }
+  globalThis.__accessWorkspace = { currentWorkspace: { institution: { access } } }
+  const html = render(Gate, { children: 'PRIVATE OPERATIONAL SCREEN' }, LanguageModeProvider)
+  assert.match(html, /Complete your workspace activation/)
+  assert.doesNotMatch(html, /PRIVATE OPERATIONAL SCREEN/)
+  assert.match(html, /Check access again/)
+  access.capabilities.institution_core.allowed = true
+  assert.match(render(Gate, { children: 'PRIVATE OPERATIONAL SCREEN' }, LanguageModeProvider), /PRIVATE OPERATIONAL SCREEN/)
+})
+
+test('settings exposes plan and unavailable portal access without billing or invented quotas', () => {
+  const html = render(PlanDetails, { access: { plan: 'starter', state: 'active', capabilities: { institution_core: { allowed: true }, student_portal_provisioning: { allowed: false } } } })
+  assert.match(html, /Starter/)
+  assert.match(html, /Not available with current access/)
+  assert.doesNotMatch(html, /Free|trial|checkout|invoice|\d+ credits/)
+})
+
+test('public acquisition and signup route remain separate from signin and managed examination', async () => {
+  const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  assert.match(app, /path="signup" element=\{<OnboardingPage registration/)
+  const layout = await readFile(new URL('../src/layouts/PublicLayout.jsx', import.meta.url), 'utf8')
+  assert.match(layout, /to="\/signup"[^>]*>Get Started/)
+  assert.match(layout, /to="\/signin"/)
+  assert.match(layout, /ManagedExamCTA/)
+  const css = await readFile(new URL('../src/pages/public/onboarding.css', import.meta.url), 'utf8')
+  assert.match(css, /max-width: 480px/)
+  assert.match(css, /minmax\(0, 1fr\)/)
+})
+
+test('staff and student preferences can only select destinations authorized by server context', () => {
+  assert.equal(preferredPortalDestination('student', true, false), null)
+  assert.equal(preferredPortalDestination('staff', false, true), null)
+  assert.equal(preferredPortalDestination('student', true, true), '/student')
+  assert.equal(preferredPortalDestination('staff', true, true), '/app')
+  assert.equal(preferredPortalDestination('staff', true, false, true), '/platform')
+  assert.equal(preferredPortalDestination('parent', true, true), null)
+})
+
+test('premium signin offers account personas, institution creation and separate Quick entry in both languages', () => {
+  globalThis.__accessAuth = { user: null, loading: false }
+  const old = globalThis.localStorage
+  try {
+    for (const language of ['en', 'ar']) {
+      globalThis.localStorage = { getItem: () => language }
+      const html = render(SignInPage)
+      assert.match(html, /class="auth-brand"/)
+      assert.match(html, /name="email"/)
+      assert.match(html, /name="password"/)
+      assert.match(html, /aria-pressed="true"/)
+      assert.match(html, /href="\/signup"/)
+      assert.match(html, /href="\/take-exam"/)
+      assert.doesNotMatch(html, /name="(?:pin|exam_code|role|persona)"/)
+      for (const copy of language === 'ar' ? ['موظف في المؤسسة', 'طالب', 'هل أنت جديد في مدار؟', 'أنشئ مؤسستك'] : ['Institution Staff', 'Student', 'New to Madaar?', 'Create your institution']) assert.ok(html.includes(copy), copy)
+    }
+  } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
+})
+
+test('auth and access styling is scoped, form-first on tablet/mobile, semantic and keyboard accessible', async () => {
+  const auth = await readFile(new URL('../src/pages/public/access-foundation.css', import.meta.url), 'utf8')
+  const access = await readFile(new URL('../src/components/staff/institution-access.css', import.meta.url), 'utf8')
+  postcss.parse(auth); postcss.parse(access)
+  for (const value of ['max-width: 1000px', 'max-width: 480px', 'grid-row: 1', 'focus-visible', 'min-height: 46px', 'prefers-reduced-motion', '[data-theme="dark"]', '.public-locale--ar']) assert.ok(auth.includes(value), value)
+  for (const value of ['--accent-amber', '--accent-teal', '--accent-emerald', 'data-access-state', 'border-inline-start']) assert.ok(access.includes(value), value)
+  assert.doesNotMatch(auth + access, /@import|url\(https:|\.exam-runner|\.student-exam/)
+})

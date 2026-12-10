@@ -1,0 +1,9 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "python -m benchmarks.railway_runner"
+restartPolicyType = "NEVER"
+numReplicas = 1
+overlapSeconds = 0

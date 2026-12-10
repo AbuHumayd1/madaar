@@ -1,0 +1,21 @@
+/* Teacher list only: no candidate runner or administrator style changes. */
+@media (max-width: 800px) {
+  .institutional-shell .teacher-assessments { gap: .75rem; min-width: 0; max-width: 100%; }
+  .institutional-shell .teacher-assessments > .exam-heading {
+    display: flex; flex-direction: column; align-items: stretch; gap: .6rem; margin: 0; padding: 0;
+  }
+  .institutional-shell .teacher-assessments > .exam-heading > div { min-width: 0; }
+  .institutional-shell .teacher-assessments > .exam-heading p { margin-block: .25rem 0; line-height: 1.45; font-size: .9375rem; }
+  .institutional-shell .teacher-assessments > .exam-heading .button { align-self: flex-start; min-height: 44px; }
+  .institutional-shell .teacher-assessments > .workspace-toolbar {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; padding: .75rem; margin: 0;
+  }
+  .institutional-shell .teacher-assessments > .workspace-toolbar > .toolbar-search { grid-column: 1 / -1; }
+  .institutional-shell .teacher-assessments > .workspace-toolbar > label { display: grid; gap: .25rem; min-width: 0; margin: 0; }
+  .institutional-shell .teacher-assessments .search-field { min-width: 0; max-width: 100%; }
+  .institutional-shell .teacher-assessments > .workspace-toolbar :is(input,select) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 44px; font-size: 1rem; }
+  .institutional-shell .teacher-assessments > .workspace-toolbar button { min-height: 44px; }
+  .institutional-shell .teacher-assessments .exam-panel { padding: 1rem; min-height: 0; margin: 0; }
+  .institutional-shell .teacher-assessments .exam-panel h2 { font-size: 1.0625rem; line-height: 1.4; margin-block: 0 .35rem; }
+  .institutional-shell .teacher-assessments .exam-panel p { margin: 0; line-height: 1.5; }
+}

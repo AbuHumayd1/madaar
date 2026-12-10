@@ -1,0 +1,16 @@
+.institutional-shell .institution-plan { padding: 1.25rem; border: 1px solid var(--border); border-inline-start: 3px solid var(--accent-teal-ink); border-radius: .85rem; background: linear-gradient(120deg,var(--accent-teal-surface),var(--surface) 65%); }
+.institutional-shell .institution-plan[data-access-state="pending"] { border-inline-start-color: var(--accent-amber-ink); background: linear-gradient(120deg,var(--accent-amber-surface),var(--surface) 65%); }
+.institutional-shell .institution-plan[data-access-state="suspended"] { border-inline-start-color: var(--accent-rose-ink); }
+.institution-plan__heading { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+.institution-plan__heading h2 { margin: 0; font-size: 1.05rem; }
+.institution-plan__capabilities { display: grid; gap: .65rem; list-style: none; padding: 0; margin-block: 1.1rem; }
+.institution-plan__capabilities li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding-block: .65rem; border-block-end: 1px solid var(--border); font-size: .85rem; }
+.access-pill { display: inline-flex; align-items: center; border: 1px solid var(--accent-amber-border); border-radius: 2rem; padding: .3rem .65rem; background: var(--accent-amber-surface); color: var(--accent-amber-ink); font-size: .73rem; font-weight: 600; line-height: 1.5; }
+[data-available="true"] .access-pill { background: var(--accent-emerald-surface); color: var(--accent-emerald-ink); border-color: var(--accent-emerald-border); }
+.institutional-shell .access-gate { display: grid; gap: 1rem; max-width: 52rem; }
+.access-gate > h1 { font: 600 clamp(1.5rem,2.2vw,2rem)/1.4 'Segoe UI',sans-serif; margin: 0; }
+.access-gate > p { line-height: 1.8; color: var(--text-muted); margin: 0; max-width: 65ch; }
+.access-gate__actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.access-gate__actions .workspace-action { min-height: 44px; }
+[dir="rtl"] .access-gate > h1 { font-family: 'Noto Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif; }
+@media (max-width: 480px) { .institutional-shell .institution-plan { padding: 1rem; } .access-gate__actions .workspace-action { flex: 1 1 100%; justify-content: center; } }

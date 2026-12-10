@@ -1,0 +1,98 @@
+name: Madaar PostgreSQL validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madaar-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  django-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: madaar_ci
+          POSTGRES_USER: madaar_ci
+          POSTGRES_PASSWORD: github-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U madaar_ci -d madaar_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.postgres_ci
+      DATABASE_URL: postgresql://madaar_ci:github-ci-only@127.0.0.1:5432/madaar_ci
+      DJANGO_SECRET_KEY: ci-not-production-key-for-postgresql-validation
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+      MADAAR_ENVIRONMENT: development
+      MADAAR_PAYSTACK_MODE: test
+      MADAAR_PUBLIC_REGISTRATION_ENABLED: "False"
+      MADAAR_PUBLIC_WORKSPACE_CREATION_ENABLED: "False"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Django checks
+        run: python manage.py check
+      - name: Verify migrations model state
+        run: python manage.py makemigrations --check --dry-run
+      - name: Migrate empty PostgreSQL 16 database
+        run: python manage.py migrate --noinput
+      - name: Verify production static asset delivery
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.production
+          DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+          DJANGO_SECURE_SSL_REDIRECT: "False"
+        run: |
+          python manage.py collectstatic --noinput
+          gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 1 --threads 2 > /tmp/madaar-static.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/madaar-static.log' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
+          curl --fail --silent http://127.0.0.1:8765/admin/login/ | grep -q '/static/admin/css/base.css'
+          curl --fail --silent --show-error -D /tmp/css-headers http://127.0.0.1:8765/static/admin/css/base.css -o /tmp/admin.css
+          grep -qi 'content-type: text/css' /tmp/css-headers
+          test -s /tmp/admin.css
+          curl --fail --silent --show-error http://127.0.0.1:8765/static/admin/js/theme.js -o /tmp/admin.js
+          test -s /tmp/admin.js
+      - name: Run full test suite on PostgreSQL
+        run: python manage.py test --noinput --verbosity 1
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --audit-level=high
+      - run: node --test tests/*.test.js
+      - run: npm run build

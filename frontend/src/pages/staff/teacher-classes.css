@@ -1,0 +1,10 @@
+.teacher-classes { display: grid; gap: 1rem; min-width: 0; color: var(--text); }
+.teacher-classes :is(h1,h2,p) { margin: 0; overflow-wrap: anywhere; }
+.teacher-classes h1 { font-size: 1.75rem; line-height: 1.3; }
+.teacher-classes h2 { font-size: 1.125rem; }
+.teacher-classes p { color: var(--text-muted); line-height: 1.6; }
+.teacher-classes ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,20rem),1fr)); }
+.teacher-classes li { min-width: 0; display: grid; gap: .5rem; padding: 1rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); }
+.teacher-classes__links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.teacher-classes__links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--brand-strong); text-underline-offset: .2rem; }
+.teacher-classes :is(a,button):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }

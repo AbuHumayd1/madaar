@@ -1,0 +1,8 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "benchmarks/locust/Dockerfile"
+
+[deploy]
+startCommand = "python -m locust --help"
+restartPolicyType = "NEVER"
+numReplicas = 1

@@ -1,0 +1,14 @@
+.git
+.env
+**/.env
+**/.env.*
+**/node_modules
+**/__pycache__
+.venv
+private-question-media
+media
+staticfiles
+*.dump
+*.age
+*.sqlite3
+**/stitch-designs

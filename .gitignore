@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.py[cod]
+*.sqlite3
+media/
+private-question-media/
+staticfiles/
+.venv/
+venv/
+stitch-designs/**/*.zip
+
+# Private one-time capacity benchmark PIN manifests
+/benchmarks/.capacity/

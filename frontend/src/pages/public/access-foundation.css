@@ -1,0 +1,58 @@
+/* Auth and access surfaces only. Candidate CBT styles are deliberately out of scope. */
+.public-page.madaar-access { --access-ink: var(--text, #25334b); --access-surface: var(--surface, #edf2f8); display: grid; grid-template-columns: minmax(19rem,.95fr) minmax(0,1.05fr); background: var(--bg, #dfe5ee); min-height: 100svh; }
+:root:not([data-theme="dark"]) .madaar-access { --bg: #dfe5ee; --surface: #edf2f8; --surface-elevated: #f5f7fb; --input-bg: #f5f7fb; --border: #c4cedd; --text: #28354b; --text-muted: #526079; }
+.madaar-access > .public-locale { display: flex; min-width: 0; }
+.auth-brand { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 3rem; width: 100%; padding: clamp(2rem,5vw,5rem); color: #edf3ff; background: radial-gradient(ellipse at 15% 80%,#234e67 0,transparent 58%),linear-gradient(145deg,#192846,#262b57 75%); }
+.auth-brand::after { content: ''; position: absolute; z-index: -1; width: 30rem; height: 30rem; border: 1px solid #a5c7e32b; border-radius: 50%; inset-inline-end: -15rem; inset-block-start: 18%; box-shadow: 0 0 0 3rem #bed4f306,0 0 0 7rem #bed4f305; pointer-events: none; }
+.auth-brand__identity { display: flex; flex-direction: column; align-items: flex-start; gap: 1.2rem; }
+.auth-brand .wordmark { color: #f1f5ff; }
+.auth-brand__edition { color: #c5d4ea; font-size: .8rem; letter-spacing: .03em; }
+.auth-brand__eyebrow { color: #a7dcda; font-size: .76rem; letter-spacing: .08em; margin: 0 0 1.3rem; }
+.auth-brand__proposition { font-family: Candara,'Segoe UI',sans-serif; font-size: clamp(2rem,3.1vw,3.4rem); line-height: 1.22; letter-spacing: -.035em; margin: 0; max-width: 17ch; }
+.auth-brand__proposition span { color: #c4baf0; }
+.auth-brand__description { color: #c3cfe3; max-width: 33ch; font-size: .95rem; line-height: 1.8; margin-block: 1.4rem 2rem; }
+.auth-brand__connections { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; max-width: 28rem; }
+.auth-brand__connections span { padding: .65rem .8rem; border: 1px solid #a6bcdd40; border-radius: .65rem; background: #f0f5ff09; font-size: .76rem; }
+.auth-brand__connections span:nth-of-type(2) { border-color: #6bccc765; color: #b3e9e3; }
+.auth-brand__connections span:nth-of-type(3) { border-color: #a596e675; color: #d3c8f7; }
+.auth-brand__connections span:nth-of-type(4) { border-color: #88c9ad65; color: #c3ead7; }
+.auth-brand__connections i { width: .6rem; border-block-start: 1px solid #a6bcdd60; }
+.auth-brand__philosophy { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; color: #d3dfef; font-size: .78rem; margin: 0; }
+.auth-brand__philosophy b { color: #b7a66f; font-weight: 400; }
+.madaar-access :is(.auth-form-panel,.setup-content) { min-width: 0; display: grid; place-items: center; padding: clamp(2rem,5vw,5rem); background: transparent; }
+.madaar-access :is(.auth-form-wrap,.setup-form-wrap) { width: 100%; max-width: 30rem; padding: clamp(1.25rem,2.5vw,2rem); border: 1px solid var(--border); border-radius: 1.2rem; background: var(--access-surface); box-shadow: 0 20px 55px #1424440c; }
+.madaar-access :is(.public-page-intro h1,.setup-form-heading h1) { font-family: 'Segoe UI Variable Text','Segoe UI',sans-serif; font-size: clamp(1.65rem,2.3vw,2.15rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.3; color: var(--access-ink); }
+.madaar-access :is(.public-page-intro p,.setup-form-heading p) { color: var(--text-muted); font-size: .92rem; line-height: 1.7; }
+.madaar-access .form-control { min-height: 46px; background: var(--input-bg,var(--surface-elevated)); }
+.madaar-access .public-form { gap: 1.1rem; }
+.madaar-access .auth-password { min-width: 0; }
+.madaar-access .auth-password button { min-width: 44px; min-height: 44px; }
+.auth-personas { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
+.auth-personas legend { font-size: .8rem; color: var(--text-muted); margin-block-end: .6rem; }
+.auth-personas__options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+.auth-personas button { display: flex; align-items: center; justify-content: center; gap: .45rem; border: 1px solid var(--border); border-radius: .65rem; min-height: 46px; padding: .6rem; background: var(--surface-elevated); color: var(--text); font: inherit; font-size: .85rem; cursor: pointer; }
+.auth-personas button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-strong); box-shadow: inset 0 -2px var(--brand); }
+.auth-persona-hint { color: var(--text-muted); font-size: .8rem; line-height: 1.65; margin-block: 0 1.2rem; }
+.auth-discovery { border-block-start: 1px solid var(--border); padding-block-start: 1.25rem; margin-block-start: 1.5rem; display: grid; gap: .4rem; font-size: .87rem; }
+.auth-discovery a { font-weight: 600; color: var(--brand-strong); text-underline-offset: .2rem; }
+.auth-exam-entry { display: grid; gap: .3rem; font-size: .77rem; line-height: 1.6; color: var(--text-muted); margin-block: 1.2rem 0; }
+.madaar-access :is(a,button,input,select):focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+.madaar-access .auth-error { line-height: 1.65; overflow-wrap: anywhere; }
+.public-locale--ar .madaar-access :is(h1,.auth-brand__proposition) { font-family: 'Noto Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif; letter-spacing: normal; line-height: 1.55; }
+.public-locale--ar .auth-brand__philosophy b { transform: scaleX(-1); }
+@media (max-width: 1000px) {
+ .madaar-access.public-auth-page,.madaar-access.public-setup { grid-template-columns: minmax(0,1fr); }
+ .madaar-access > .public-locale { grid-row: 2; }
+ .madaar-access :is(.auth-form-panel,.setup-content) { grid-row: 1; padding: 4.5rem 1.25rem 1.5rem; }
+ .auth-brand { padding: 1.3rem 1.75rem; gap: 1rem; }
+ .auth-brand__identity { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+ .auth-brand__story,.auth-brand__philosophy { display: none; }
+ .madaar-access :is(.auth-form-wrap,.setup-form-wrap) { max-width: 34rem; }
+}
+@media (max-width: 480px) {
+ .madaar-access :is(.auth-form-panel,.setup-content) { padding: 4.25rem .75rem 1rem; }
+ .madaar-access :is(.auth-form-wrap,.setup-form-wrap) { padding: 1.2rem; border-radius: .9rem; }
+ .auth-brand__edition { font-size: .73rem; }
+ .auth-personas button { font-size: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) { .madaar-access * { transition: none; animation: none; scroll-behavior: auto; } }
