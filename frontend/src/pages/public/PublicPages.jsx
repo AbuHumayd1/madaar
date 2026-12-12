@@ -2,6 +2,7 @@ import MadaarMark from '../../components/common/MadaarMark.jsx'
 export { PricingPage, ContactPage } from './CommercialPages.jsx'
 import './madaar.css'
 import { useState } from 'react'
+import { signInErrorKind } from '../../services/session.js'
 import { Link, useLocation } from 'react-router-dom'
 import Badge from '../../components/common/Badge.jsx'
 import Button from '../../components/common/Button.jsx'
@@ -298,11 +299,11 @@ export function SignInPage() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const [persona, setPersona] = useState(location.state?.from?.pathname?.startsWith('/student') ? 'student' : 'staff')
+  const [persona, setPersona] = useState(location.state?.from?.pathname?.startsWith('/platform') ? 'platform' : location.state?.from?.pathname?.startsWith('/student') ? 'student' : 'staff')
   const [personaChosen, setPersonaChosen] = useState(false)
   async function handleSubmit(event) {
     event.preventDefault()
-    if (submitting || loading) return
+    if (submitting) return
     setError('')
     const fields = new FormData(event.currentTarget)
     const email = String(fields.get('email') || '').trim()
@@ -312,8 +313,11 @@ export function SignInPage() {
     try {
       await signIn({ email, password })
     } catch (requestError) {
-      setError(requestError.status === 400
-        ? 'Email or password is incorrect.'
+      const kind = signInErrorKind(requestError)
+      setError(kind === 'credentials' ? 'Email or password is incorrect.'
+        : kind === 'email' ? 'Enter a valid email address.'
+        : kind === 'throttled' ? 'Too many sign-in attempts. Try again shortly.'
+        : ['connection', 'server'].includes(kind) ? 'The server is temporarily unavailable or starting up. Please try again.'
         : 'We couldn’t sign you in right now. Please try again.')
     } finally {
       setSubmitting(false)
@@ -321,7 +325,7 @@ export function SignInPage() {
   }
   if (user) return <AuthenticatedAccess preferredPortal={personaChosen ? persona : null} />
   return <PublicLocaleTree><div className="public-page public-auth-page madaar-access"><AuthBrand />
-    <section className="auth-form-panel"><div className="auth-form-wrap"><PageIntro eyebrow="Institutional access" title={returningToSetup ? 'Sign in to continue setting up your institution' : 'Sign in to your account'}>{returningToSetup ? 'Use your existing account to continue.' : 'Enter your details to continue.'}</PageIntro><fieldset className="auth-personas" disabled={submitting || loading}><legend>Sign in as</legend><div className="auth-personas__options">{[['staff', 'Institution Staff', 'staff'], ['student', 'Student', 'users']].map(([value, label, icon]) => <button key={value} type="button" aria-pressed={persona === value} onClick={() => { setPersona(value); setPersonaChosen(true); setError('') }}><Icon name={icon} size={17} />{label}</button>)}</div></fieldset><p className="auth-persona-hint">{persona === 'student' ? 'Use the email account linked to your student record. Your institution provides account access.' : 'Use your Madaar account to continue to your institution workspace.'}</p><form className="public-form" onSubmit={handleSubmit} noValidate><label className="form-field"><span className="form-label">Email address</span><input className="form-control" type="email" name="email" autoComplete="username" required /></label><label className="form-field"><span className="form-label">Password</span><div className="auth-password"><input className="form-control" type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(value => !value)}><Icon name="eye" size={18} /></button></div></label>{error && <p className="auth-error" role="alert">{error}</p>}<Button type="submit" loading={submitting || loading} className="auth-submit">Sign In<Icon name="arrow" size={17} /></Button></form><div className="auth-discovery"><span>New to Madaar?</span><Link to={signupDestination}>Create your institution →</Link></div><p className="auth-exam-entry"><Link to="/take-exam">Take an Exam</Link><span>Exam code and PIN access is separate from account sign-in.</span></p><p className="setup-help"><Link to="/">Back to website</Link></p></div></section></div></PublicLocaleTree>
+    <section className="auth-form-panel"><div className="auth-form-wrap"><PageIntro eyebrow="Institutional access" title={returningToSetup ? 'Sign in to continue setting up your institution' : 'Sign in to your account'}>{returningToSetup ? 'Use your existing account to continue.' : 'Enter your details to continue.'}</PageIntro><fieldset className="auth-personas" disabled={submitting}><legend>Sign in as</legend><div className="auth-personas__options">{[['staff', 'Institution Staff', 'staff'], ['student', 'Student', 'users'], ['platform', 'Platform Administrator', 'staff']].map(([value, label, icon]) => <button key={value} type="button" aria-pressed={persona === value} onClick={() => { setPersona(value); setPersonaChosen(true); setError('') }}><Icon name={icon} size={17} />{label}</button>)}</div></fieldset><p className="auth-persona-hint">{persona === 'platform' ? 'Use your authorized platform administrator account.' : persona === 'student' ? 'Use the email account linked to your student record. Your institution provides account access.' : 'Use your Madaar account to continue to your institution workspace.'}</p>{loading && !submitting && <p className="auth-connection" role="status">Checking your session. You can sign in while the server starts.</p>}{submitting && <p className="auth-connection" role="status">Connecting securely. The server may take a moment to start.</p>}<form className="public-form" onSubmit={handleSubmit} noValidate><label className="form-field"><span className="form-label">Email address</span><input className="form-control" type="email" name="email" autoComplete="username" required /></label><label className="form-field"><span className="form-label">Password</span><div className="auth-password"><input className="form-control" type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" required /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(value => !value)}><Icon name="eye" size={18} /></button></div></label>{error && <p className="auth-error" role="alert">{error}</p>}<Button type="submit" loading={submitting} className="auth-submit">Sign In<Icon name="arrow" size={17} /></Button></form><div className="auth-discovery"><span>New to Madaar?</span><Link to={signupDestination}>Create your institution →</Link></div><p className="auth-exam-entry"><Link to="/take-exam">Take an Exam</Link><span>Exam code and PIN access is separate from account sign-in.</span></p><p className="setup-help"><Link to="/">Back to website</Link></p></div></section></div></PublicLocaleTree>
 }
 
 export function SetupPage() {

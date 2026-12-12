@@ -76,9 +76,9 @@ async function send(path, options = {}) {
   return data
 }
 
-async function ensureCsrfToken() {
+async function ensureCsrfToken(signal) {
   if (!csrfToken) {
-    const data = await send('auth/csrf/')
+    const data = await send('auth/csrf/', { signal })
     if (typeof data?.csrfToken !== 'string' || !data.csrfToken) {
       throw new ApiError('The server could not prepare a secure request.')
     }
@@ -91,7 +91,7 @@ export async function apiFetch(path, options = {}) {
   const requestOptions = { ...options, method }
   if (options.institutionScoped) requestOptions.institutionContextSnapshot = institutionContextId
   if (unsafeMethods.has(method)) {
-    const token = await ensureCsrfToken()
+    const token = await ensureCsrfToken(options.signal)
     requestOptions.headers = { ...options.headers, 'X-CSRFToken': token }
   }
   return send(path, requestOptions)

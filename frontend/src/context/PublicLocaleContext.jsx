@@ -291,3 +291,13 @@ export function PublicLanguageSwitcher({ compact = false }) {
     <button type="button" lang="ar" aria-pressed={locale === 'ar'} onClick={() => setLocale('ar')}>العربية</button>
   </div>
 }
+
+Object.assign(ar, {
+  'Platform Administrator': 'مدير المنصة',
+  'Use your authorized platform administrator account.': 'استخدم حساب مدير المنصة المصرح له.',
+  'Checking your session. You can sign in while the server starts.': 'جار التحقق من جلستك. يمكنك تسجيل الدخول أثناء بدء تشغيل الخادم.',
+  'Connecting securely. The server may take a moment to start.': 'جار الاتصال الآمن. قد يستغرق بدء تشغيل الخادم بعض الوقت.',
+  'The server is temporarily unavailable or starting up. Please try again.': 'الخادم غير متاح مؤقتًا أو قيد التشغيل. يرجى المحاولة مرة أخرى.',
+  'Too many sign-in attempts. Try again shortly.': 'محاولات تسجيل دخول كثيرة. حاول مرة أخرى بعد قليل.',
+  'Enter a valid email address.': 'أدخل عنوان بريد إلكتروني صالحًا.',
+})
