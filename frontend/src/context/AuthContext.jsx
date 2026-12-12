@@ -65,7 +65,17 @@ export function AuthProvider({ children }) {
   useEffect(() => { refreshUser() }, [refreshUser])
 
   const signIn = useCallback(async (credentials) => {
-    const data = await apiFetch('auth/login/', { method: 'POST', body: credentials })
+    // Explicit sign-in supersedes any outstanding anonymous session check.
+    sessionVersion.current += 1
+    setLoading(false)
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 100_000)
+    let data
+    try {
+      data = await apiFetch('auth/login/', { method: 'POST', body: credentials, signal: controller.signal })
+    } finally {
+      clearTimeout(timeout)
+    }
     if (!data?.user || typeof data.user.id !== 'number') throw new Error('The server returned an unexpected sign-in response.')
     sessionVersion.current += 1
     setLoading(false)

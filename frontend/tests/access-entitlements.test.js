@@ -110,7 +110,7 @@ test('premium signin offers account personas, institution creation and separate 
       assert.match(html, /href="\/signup"/)
       assert.match(html, /href="\/take-exam"/)
       assert.doesNotMatch(html, /name="(?:pin|exam_code|role|persona)"/)
-      for (const copy of language === 'ar' ? ['موظف في المؤسسة', 'طالب', 'هل أنت جديد في مدار؟', 'أنشئ مؤسستك'] : ['Institution Staff', 'Student', 'New to Madaar?', 'Create your institution']) assert.ok(html.includes(copy), copy)
+      for (const copy of language === 'ar' ? ['موظف في المؤسسة', 'طالب', 'مدير المنصة', 'هل أنت جديد في مدار؟', 'أنشئ مؤسستك'] : ['Institution Staff', 'Student', 'Platform Administrator', 'New to Madaar?', 'Create your institution']) assert.ok(html.includes(copy), copy)
     }
   } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
 })
@@ -122,4 +122,10 @@ test('auth and access styling is scoped, form-first on tablet/mobile, semantic a
   for (const value of ['max-width: 1000px', 'max-width: 480px', 'grid-row: 1', 'focus-visible', 'min-height: 46px', 'prefers-reduced-motion', '[data-theme="dark"]', '.public-locale--ar']) assert.ok(auth.includes(value), value)
   for (const value of ['--accent-amber', '--accent-teal', '--accent-emerald', 'data-access-state', 'border-inline-start']) assert.ok(access.includes(value), value)
   assert.doesNotMatch(auth + access, /@import|url\(https:|\.exam-runner|\.student-exam/)
+})
+
+ test('platform persona is a destination preference and never grants admin access', () => {
+  assert.equal(preferredPortalDestination('platform', true, false, true), '/platform')
+  assert.equal(preferredPortalDestination('platform', true, false, false), null)
+  assert.equal(preferredPortalDestination('platform', false, true, false), null)
 })

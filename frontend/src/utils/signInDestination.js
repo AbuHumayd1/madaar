@@ -3,6 +3,7 @@ import { acquisitionSearch } from './requestedPlan.js'
 
 // A persona is a destination preference, never an authorization grant.
 export function preferredPortalDestination(persona, hasWorkspace, hasCandidate, isPlatformAdmin = false) {
+  if (persona === 'platform') return isPlatformAdmin ? '/platform' : null
   if (persona === 'student' && hasCandidate) return '/student'
   if (persona === 'staff' && hasWorkspace) return isPlatformAdmin ? '/platform' : '/app'
   return null
