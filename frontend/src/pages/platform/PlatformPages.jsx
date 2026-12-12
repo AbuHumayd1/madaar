@@ -28,7 +28,7 @@ export function RequirePlatform({ children }) {
   const { t } = usePlatformCopy()
   const state = platformAccessState(user, authLoading, workspace)
   if (state === 'loading') return <p role="status">{t('Examination operations')}</p>
-  if (state === 'signin') return <Navigate to="/signin" replace />
+  if (state === 'signin') return <Navigate to="/platform/signin" replace />
   if (state === 'error') return <p role="alert">{t('Something went wrong. Please try again.')} <Button onClick={workspace.retry}>{t('Try again')}</Button></p>
   return workspace.isPlatformAdmin ? children : <Navigate to="/app" replace />
 }
