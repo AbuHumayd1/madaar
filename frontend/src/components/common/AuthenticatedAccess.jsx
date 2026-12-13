@@ -12,7 +12,7 @@ import LoadingState from './LoadingState.jsx'
 import LanguageModeControl from './LanguageModeControl.jsx'
 import { SignOutButton } from './AccountMenu.jsx'
 
-export default function AuthenticatedAccess({ preferredPortal = null }) {
+export default function AuthenticatedAccess({ preferredPortal = null, platformOnly = false }) {
   const { user, refreshUser } = useAuth()
   const workspace = useWorkspace()
   const { label: t, direction } = useLanguageMode()
@@ -24,7 +24,7 @@ export default function AuthenticatedAccess({ preferredPortal = null }) {
     let cancelled = false
     const controller = new AbortController()
     setCandidate(null)
-    candidateAccess(apiFetch, user, { signal: controller.signal }).then(available => {
+    (platformOnly ? Promise.resolve(false) : candidateAccess(apiFetch, user, { signal: controller.signal })).then(available => {
       if (!cancelled) setCandidate({ userId: user.id, available })
     }).catch(error => {
       if (cancelled) return
@@ -32,14 +32,14 @@ export default function AuthenticatedAccess({ preferredPortal = null }) {
       else setCandidate({ userId: user.id, error: true })
     })
     return () => { cancelled = true; controller.abort() }
-  }, [user.id, user.is_candidate, refreshUser, retryKey])
+  }, [user.id, user.is_candidate, refreshUser, retryKey, platformOnly])
   const resolved = candidate?.userId === user.id
   const loading = workspace.loading || !resolved
   const error = workspace.error || candidate?.error
   const hasWorkspace = !loading && (workspace.workspaces.length > 0 || workspace.isPlatformAdmin)
   const hasCandidate = !loading && candidate.available
   const requestedDestination = preferredPortalDestination(preferredPortal, hasWorkspace, hasCandidate, workspace.isPlatformAdmin)
-  const destination = !loading && !error ? requestedDestination || signInDestination(user, workspace.workspaces, location.state?.from, hasCandidate, workspace.currentRole, workspace.isPlatformAdmin) : null
+  const destination = !loading && !error ? (platformOnly ? (workspace.isPlatformAdmin ? '/platform' : null) : requestedDestination || signInDestination(user, workspace.workspaces, location.state?.from, hasCandidate, workspace.currentRole, workspace.isPlatformAdmin)) : null
   useEffect(() => { if (destination) navigate(destination, { replace: true }) }, [destination, navigate])
   const retry = () => { setCandidate(null); setRetryKey(value => value + 1); workspace.retry() }
   return <section className="account-access-panel" dir={direction}>
@@ -48,6 +48,10 @@ export default function AuthenticatedAccess({ preferredPortal = null }) {
       <h1>{t('Account access could not be checked', 'تعذر التحقق من صلاحيات الحساب')}</h1>
       <p role="alert">{t('We could not verify your application access. Check your connection and try again. If your sign-in has expired, you will be asked to sign in again.', 'تعذر التحقق من صلاحية دخولك. تحقق من اتصالك وحاول مجددًا. إذا انتهت جلستك، سيُطلب منك تسجيل الدخول مرة أخرى.')}</p>
       <div className="account-access-actions"><Button onClick={retry}>{t('Try again', 'إعادة المحاولة')}</Button></div>
+    </> : platformOnly ? <>
+      <h1>{t('Administrator access required', 'يلزم صلاحية مدير المنصة')}</h1>
+      <p role="alert">{t('This account is not authorized to administer Madaar. Sign out to use an authorized administrator account.', 'هذا الحساب غير مصرح له بإدارة مدار. سجّل الخروج لاستخدام حساب مدير مصرح له.')}</p>
+      <div className="account-access-actions"><Button as={Link} to="/signin" variant="outline">{t('Return to account sign-in', 'العودة إلى تسجيل دخول الحساب')}</Button></div>
     </> : hasWorkspace && hasCandidate ? <>
       <h1>{t('Where would you like to continue?', 'أين تود المتابعة؟')}</h1>
       <p>{t('Your account can access a workspace and the Student Portal.', 'يمكن لحسابك الوصول إلى مساحة عمل وبوابة الطلاب.')}</p>

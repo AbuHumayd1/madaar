@@ -301,3 +301,5 @@ Object.assign(ar, {
   'Too many sign-in attempts. Try again shortly.': 'محاولات تسجيل دخول كثيرة. حاول مرة أخرى بعد قليل.',
   'Enter a valid email address.': 'أدخل عنوان بريد إلكتروني صالحًا.',
 })
+
+Object.assign(ar, { 'Platform access': 'دخول إدارة المنصة' })

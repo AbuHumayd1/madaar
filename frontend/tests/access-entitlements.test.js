@@ -109,8 +109,9 @@ test('premium signin offers account personas, institution creation and separate 
       assert.match(html, /aria-pressed="true"/)
       assert.match(html, /href="\/signup"/)
       assert.match(html, /href="\/take-exam"/)
+      assert.doesNotMatch(html, /Platform Administrator|مدير المنصة|platform\/signin/)
       assert.doesNotMatch(html, /name="(?:pin|exam_code|role|persona)"/)
-      for (const copy of language === 'ar' ? ['موظف في المؤسسة', 'طالب', 'مدير المنصة', 'هل أنت جديد في مدار؟', 'أنشئ مؤسستك'] : ['Institution Staff', 'Student', 'Platform Administrator', 'New to Madaar?', 'Create your institution']) assert.ok(html.includes(copy), copy)
+      for (const copy of language === 'ar' ? ['موظف في المؤسسة', 'طالب', 'هل أنت جديد في مدار؟', 'أنشئ مؤسستك'] : ['Institution Staff', 'Student', 'New to Madaar?', 'Create your institution']) assert.ok(html.includes(copy), copy)
     }
   } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
 })
@@ -128,4 +129,14 @@ test('auth and access styling is scoped, form-first on tablet/mobile, semantic a
   assert.equal(preferredPortalDestination('platform', true, false, true), '/platform')
   assert.equal(preferredPortalDestination('platform', true, false, false), null)
   assert.equal(preferredPortalDestination('platform', false, true, false), null)
+})
+
+ test('dedicated administrator sign-in has credentials but no public personas or acquisition links', () => {
+  globalThis.__accessAuth = { user: null, loading: true }
+  const html = render(SignInPage, { platformOnly: true })
+  assert.match(html, /Platform Administrator/)
+  assert.match(html, /name="email"/)
+  assert.match(html, /name="password"/)
+  assert.doesNotMatch(html, /Institution Staff|aria-pressed=|href="\/signup"|href="\/take-exam"/)
+  assert.match(html, /Checking your session/)
 })

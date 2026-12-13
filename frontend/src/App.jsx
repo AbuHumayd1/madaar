@@ -173,6 +173,7 @@ export default function App() {
           <Route path="about" element={<AboutPage />} />
           <Route path="contact" element={<ContactPage />} />
           <Route path="signin" element={<SignInPage />} />
+          <Route path="platform/signin" element={<SignInPage platformOnly />} />
           <Route path="signup" element={<OnboardingPage registration />} />
           <Route path="setup" element={<SetupPage />} />
           <Route path="account/password" element={<RequireAuth><PasswordChangePage /></RequireAuth>} />
