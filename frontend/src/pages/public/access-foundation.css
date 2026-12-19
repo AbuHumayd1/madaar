@@ -57,3 +57,28 @@
  .auth-personas button { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .madaar-access * { transition: none; animation: none; scroll-behavior: auto; } }
+
+/* Dedicated platform sign-in: single panel, without marketing navigation or footer. */
+.public-layout--platform-signin { min-height: 100svh; background: var(--bg); color: var(--text); }
+.public-layout--platform-signin .public-standalone-locale { position: static; align-self: flex-end; padding: .9rem 1.25rem 0; }
+.public-layout.public-layout--platform-signin .public-main { display: grid; place-items: center; padding: 1.25rem 1rem 2rem; }
+.public-layout--platform-signin .public-marketing-motion { width: 100%; min-width: 0; }
+.platform-signin { width: min(100%, 28rem); margin-inline: auto; padding: clamp(1.25rem, 4vw, 2rem); border: 1px solid var(--border); border-radius: 1.1rem; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.platform-signin .wordmark { display: inline-flex; color: var(--brand-strong); margin-block-end: 1.5rem; }
+.platform-signin__heading { margin-block-end: 1.3rem; }
+.platform-signin__heading h1 { margin: 0 0 .45rem; font-size: clamp(1.5rem, 4vw, 1.85rem); line-height: 1.3; font-weight: 650; color: var(--text); }
+.platform-signin__heading p { margin: 0; color: var(--text-muted); font-size: .93rem; line-height: 1.6; }
+.platform-signin .public-form { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; gap: 1rem; }
+.platform-signin .form-label { color: var(--text); font-size: .88rem; }
+.platform-signin .form-control { width: 100%; min-height: 48px; font-size: 16px; background: var(--input-bg); color: var(--text); border-color: var(--border); }
+.platform-signin .auth-password .form-control { padding-right: .85rem; padding-inline-end: 3.2rem; }
+.platform-signin .auth-password > button { right: auto; inset-inline-end: .2rem; width: 44px; height: 44px; color: var(--text-muted); }
+.platform-signin .auth-submit { min-height: 48px; }
+.platform-signin .auth-error { overflow-wrap: anywhere; line-height: 1.55; }
+.platform-signin__back { display: block; text-align: center; margin-block-start: 1.25rem; color: var(--brand-strong); font-size: .88rem; text-underline-offset: .2rem; }
+.platform-signin :is(a, button, input):focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+@media (max-width: 480px) {
+ .public-layout.public-layout--platform-signin .public-main { padding: 1rem .75rem 1.5rem; }
+ .platform-signin { padding: 1.25rem; }
+ .platform-signin .wordmark { margin-block-end: 1.1rem; }
+}

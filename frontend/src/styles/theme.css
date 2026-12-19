@@ -96,3 +96,7 @@ html[lang="ar"] { font-family: 'Noto Sans Arabic', Tahoma, Arial, sans-serif; }
   --accent-rose-surface: #3e2632; --accent-rose-ink: #f2b4cc; --accent-rose-border: #684454;
   --shadow-panel: 0 3px 16px rgb(0 0 0 / 15%); --shadow-panel-hover: 0 6px 20px rgb(0 0 0 / 22%);
 }
+
+/* Preserve readable outline CTA contrast on public navigation in dark mode. */
+:root[data-theme="dark"] .public-layout .public-exam-cta { background: var(--surface); color: var(--brand-strong); border-color: var(--brand); }
+:root[data-theme="dark"] .public-layout .public-exam-cta:hover { background: var(--brand-soft); }
