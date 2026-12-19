@@ -302,4 +302,4 @@ Object.assign(ar, {
   'Enter a valid email address.': 'أدخل عنوان بريد إلكتروني صالحًا.',
 })
 
-Object.assign(ar, { 'Platform access': 'دخول إدارة المنصة' })
+Object.assign(ar, { 'Platform access': 'دخول إدارة المنصة', 'Administrator sign-in': 'دخول مدير المنصة' })

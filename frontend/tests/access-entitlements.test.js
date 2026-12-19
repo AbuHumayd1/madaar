@@ -188,3 +188,22 @@ test('platform sign-in layout omits marketing chrome but retains theme and langu
   assert.match(home, /class="public-footer/)
   assert.doesNotMatch(home, /public-layout--platform-signin/)
 })
+
+test('administrator access is discoverable only in the public footer, not the public account choices', () => {
+  globalThis.__accessAuth = { user: null, loading: false }
+  const old = globalThis.localStorage
+  try {
+    for (const language of ['en', 'ar']) {
+      globalThis.localStorage = { getItem: () => language }
+      const renderLayout = path => renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: [path] }, React.createElement(PublicLayout)))
+      const html = renderLayout('/')
+      const footer = html.slice(html.indexOf('<footer'))
+      const label = language === 'ar' ? 'دخول مدير المنصة' : 'Administrator sign-in'
+      assert.equal((html.match(/href="\/platform\/signin"/g) || []).length, 1)
+      assert.match(footer, /href="\/platform\/signin"/)
+      assert.ok(footer.includes(label))
+      assert.doesNotMatch(html.slice(0, html.indexOf('<footer')), /href="\/platform\/signin"/)
+      assert.doesNotMatch(renderLayout('/signin'), /href="\/platform\/signin"/)
+    }
+  } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
+})
