@@ -42,29 +42,43 @@ export function PlatformLayout() {
   const { t, direction } = usePlatformCopy()
   const { clearSelection } = useWorkspace()
   useEffect(() => { clearSelection() }, [clearSelection])
-  return <div className="platform-board" dir={direction}><header className="platform-header"><LogoWordmark to="/platform" /><span>{t('Platform Administrator')}</span><div className="platform-header-actions"><ThemeSwitch /><LanguageModeControl /><AccountMenu /></div></header><PlatformNavigation t={t} /><main className="platform-content"><Outlet /></main></div>
+  return <div className="platform-board" dir={direction}><header className="platform-header"><LogoWordmark to="/platform" /><span className="platform-role">{t('Platform Administrator')}</span><div className="platform-header-actions"><ThemeSwitch /><LanguageModeControl /><AccountMenu /></div></header><PlatformNavigation t={t} /><main className="platform-content"><Outlet /></main></div>
 }
 
-export function CompactSummary({ data, t, fields }) {
-  return <dl className="platform-summary">{fields.map(([key, label]) => <div key={key}><dt>{t(label)}</dt><dd>{data[key] ?? '—'}</dd></div>)}</dl>
+export function CompactSummary({ data, t, fields, className = '' }) {
+  return <dl className={['platform-summary', className].filter(Boolean).join(' ')}>{fields.map(([key, label]) => <div key={key}><dt>{t(label)}</dt><dd>{data[key] ?? '—'}</dd></div>)}</dl>
 }
 
 export function PlatformOverview() {
   const { t } = usePlatformCopy()
   const state = useOwnerRead('platform-overview', signal => apiFetch('platform/overview/', { signal }))
-  return <section><h1>{t('Overview')}</h1><ReadState state={state} t={t}>{state.data && <CompactSummary data={state.data} t={t} fields={[["clients", "Clients"], ["active_exams", "Scheduled Exams"], ["candidates", "Candidates"], ["submissions", "Submissions"]]} />}</ReadState><Link to="/platform/clients">{t('Clients')}</Link></section>
+  return <section><header className="platform-heading"><h1>{t('Overview')}</h1><Button as={Link} to="/platform/clients/new">{t('Create Client')}</Button></header><ReadState state={state} t={t}>{state.data && <CompactSummary className="platform-summary--overview" data={state.data} t={t} fields={[["clients", "Clients"], ["active_exams", "Scheduled Exams"], ["candidates", "Candidates"], ["submissions", "Submissions"]]} />}</ReadState></section>
 }
 
 export function ClientTable({ rows, t, reports = false }) {
-  if (!rows.length) return <p>{t('No clients found')}</p>
+  if (!rows.length) return null
   return <div className="exam-table-scroll" tabIndex={0} role="region" aria-label={t('Clients')}><table className="exam-table"><thead><tr>{['Client', 'Workspace', 'Status'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead><tbody>{rows.map(client => <tr key={client.id}><td><Link to={`/platform/clients/${client.id}`}><bdi>{client.name}</bdi></Link>{reports && <small>{t('Open client reports')}</small>}</td><td>{t(client.workspace_mode === 'managed_exam' ? 'Managed Exam' : 'Full Workspace')}</td><td>{t(client.is_active ? 'Active' : 'Inactive')}</td></tr>)}</tbody></table></div>
+}
+
+export function PlatformEmpty({ children }) {
+  return <div className="platform-empty"><p>{children}</p></div>
 }
 
 export function ClientsPage({ reports = false }) {
   const { t } = usePlatformCopy()
   const [search, setSearch] = useState(''), [query, setQuery] = useState(''), [page, setPage] = useState(1)
   const state = useOwnerRead(`platform-clients:${query}:${page}`, signal => apiFetch(`platform/clients/?${new URLSearchParams({ search: query, page })}`, { signal }))
-  return <section><header className="platform-heading"><h1>{t(reports ? 'Reports' : 'Clients')}</h1>{!reports && <Button as={Link} to="/platform/clients/new">{t('Create Client')}</Button>}</header>{reports && <p>{t('Choose a client to view and download examination reports.')}</p>}<form className="platform-search" onSubmit={event => { event.preventDefault(); setQuery(search); setPage(1) }}><label>{t('Search clients')}<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label><Button type="submit">{t('Search')}</Button></form><ReadState state={state} t={t}>{state.data && <><ClientTable rows={state.data.results} t={t} reports={reports} /><ExamPagination page={page} count={state.data.count} onChange={setPage} t={t} /></>}</ReadState></section>
+  const rows = state.data?.results ?? []
+  const canSearch = Boolean(state.data?.count || query || search)
+  return <section>
+    <header className="platform-heading"><h1>{t(reports ? 'Reports' : 'Clients')}</h1>{!reports && <Button as={Link} to="/platform/clients/new">{t('Create Client')}</Button>}</header>
+    {reports && rows.length > 0 && <p className="platform-hint">{t('Choose a client to view reports.')}</p>}
+    {canSearch && <form className="platform-search" role="search" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); setPage(1) }}><label className="platform-search-field"><span className="platform-sr-only">{t('Search clients')}</span><input type="search" placeholder={t('Search clients')} value={search} onChange={event => setSearch(event.target.value)} /></label><Button type="submit" variant="outline">{t('Search')}</Button></form>}
+    <ReadState state={state} t={t}>{state.data && <>
+      {rows.length ? <ClientTable rows={rows} t={t} reports={reports} /> : <PlatformEmpty>{t(query ? 'No matching clients' : reports ? 'No client reports yet' : 'No clients yet')}</PlatformEmpty>}
+      {(page > 1 || state.data.count > 25) && <ExamPagination page={page} count={state.data.count} onChange={setPage} t={t} />}
+    </>}</ReadState>
+  </section>
 }
 
 function failureMessage(error, t) {
@@ -131,7 +145,7 @@ export function PlatformExamsPage() {
     try { await refreshAndSelect(exam.institution); navigate(`/app/exams/${exam.id}`) }
     catch (failure) { setError(failureMessage(failure, t)); setBusy(false) }
   }
-  return <section><h1>{t('Exams')}</h1><ReadState state={state} t={t}>{state.data && <><div className="exam-table-scroll"><table className="exam-table"><thead><tr>{['Client', 'Exams', 'Status'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead><tbody>{state.data.results.map(exam => <tr key={exam.id}><td><bdi>{exam.client}</bdi></td><td><button type="button" className="platform-link" disabled={busy} onClick={() => open(exam)}><bdi>{exam.title}</bdi></button></td><td>{t(exam.status)}</td></tr>)}</tbody></table></div>{!state.data.results.length && <p>{t('No exams found')}</p>}<ExamPagination page={page} count={state.data.count} onChange={setPage} t={t} /></>}</ReadState>{error && <p role="alert">{error}</p>}</section>
+  return <section><h1>{t('Exams')}</h1><ReadState state={state} t={t}>{state.data && <>{state.data.results.length ? <div className="exam-table-scroll" tabIndex={0} role="region" aria-label={t('Exams')}><table className="exam-table"><thead><tr>{['Client', 'Exams', 'Status'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead><tbody>{state.data.results.map(exam => <tr key={exam.id}><td><bdi>{exam.client}</bdi></td><td><button type="button" className="platform-link" disabled={busy} onClick={() => open(exam)}><bdi>{exam.title}</bdi></button></td><td>{t(exam.status)}</td></tr>)}</tbody></table></div> : <PlatformEmpty>{t('No exams yet')}</PlatformEmpty>}{(page > 1 || state.data.count > 25) && <ExamPagination page={page} count={state.data.count} onChange={setPage} t={t} />}</>}</ReadState>{error && <p role="alert">{error}</p>}</section>
 }
 
 export function ManagedOverview() {

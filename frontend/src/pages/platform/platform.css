@@ -36,3 +36,56 @@
   .platform-header-actions { margin-inline-start: 0; width: 100%; }
   .platform-search label { flex: 1 1 100%; }
 }
+
+/* Keep this shell separate from institution workspaces and the public site. */
+.platform-board { color: var(--text); }
+.platform-header, .platform-nav { background: var(--surface); border-color: var(--border); }
+.platform-role { color: var(--text-muted); font-size: .875rem; }
+.platform-header .language-mode-control { gap: .3rem; }
+.platform-header .language-mode-control__label { display: none; }
+.platform-header .language-mode-control select { max-inline-size: 10rem; min-block-size: 2.75rem; font-size: 1rem; }
+.platform-board .theme-switch { inline-size: 2.75rem; block-size: 2.75rem; }
+.platform-nav a { display: grid; place-items: center; min-block-size: 2.75rem; line-height: 1.2; padding: .35rem .7rem; border-radius: .55rem; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.platform-nav a:hover, .platform-nav a.active { background: var(--brand-soft); color: var(--brand-strong); }
+.platform-board :is(a,button,summary,input,select):focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.platform-content { padding-block: 1.45rem max(1.5rem, env(safe-area-inset-bottom)); }
+.platform-content h1 { color: var(--brand-strong); font-size: clamp(1.4rem, 3.2vw, 1.8rem); line-height: 1.2; margin: 0 0 .9rem; }
+.platform-content .platform-heading { margin-block-end: .9rem; }
+.platform-heading h1 { margin: 0; }
+.platform-heading .button { min-block-size: 2.75rem; }
+.platform-summary--overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: .9rem; background: var(--border); padding: 0; }
+.platform-summary--overview div { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: .25rem; background: var(--surface); padding: .9rem; min-inline-size: 0; }
+.platform-summary--overview dd { color: var(--brand-strong); font-size: 1.55rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.platform-summary--overview dt { overflow-wrap: anywhere; }
+.platform-sr-only { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.platform-hint { color: var(--text-muted); margin-block: .4rem .75rem; }
+.platform-empty { display: grid; justify-items: start; align-content: center; gap: .65rem; min-height: 5.5rem; padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); }
+.platform-empty p { margin: 0; color: var(--text-muted); }
+.platform-search { display: grid; grid-template-columns: minmax(0, 24rem) auto; justify-content: start; gap: .5rem; margin-block: 0 .9rem; }
+.platform-search-field { min-inline-size: 0; }
+.platform-board :is(.platform-search input,.platform-form input,.platform-form select,.library-toolbar input,.library-filters select) { min-block-size: 2.75rem; border-radius: .65rem; background: var(--input-bg); color: var(--text); font-size: 1rem; }
+.platform-search button { min-block-size: 2.75rem; }
+.platform-content .exam-table-scroll { border: 1px solid var(--border); border-radius: .85rem; background: var(--surface); }
+.platform-content .exam-table { min-width: 0; width: 100%; }
+.platform-content .exam-table :is(td,th) { white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.platform-content .exam-table td:last-child { font-weight: 600; }
+.platform-content .exam-table td small { color: var(--text-muted); }
+@media (max-width: 650px) {
+  .platform-header, .platform-nav { padding-inline: max(.7rem, env(safe-area-inset-left)) max(.7rem, env(safe-area-inset-right)); }
+  .platform-header { justify-content: space-between; column-gap: .4rem; padding-block: .5rem; }
+  .platform-role { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .platform-header-actions { width: auto; margin-inline-start: auto; gap: .3rem; }
+  .platform-header .wordmark { gap: .25rem; min-block-size: 2.75rem; }
+  .platform-header .wordmark__mark { inline-size: 1.7rem; block-size: 1.8rem; }
+  .platform-header .wordmark__name { font-size: 1.25rem; }
+  .platform-header .account-button { min-block-size: 2.75rem; min-inline-size: 2.75rem; padding: .25rem .4rem; }
+  .platform-header .account-button__label { display: none; }
+  .platform-header .account-menu__panel { max-inline-size: calc(100vw - 1.4rem); }
+  .platform-header .language-mode-control select { max-inline-size: 6rem; padding-inline: .35rem; }
+  .platform-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .2rem; }
+  .platform-nav a { font-size: .82rem; padding-inline: .15rem; }
+  .platform-content { padding: .95rem .8rem max(1.25rem, env(safe-area-inset-bottom)); }
+  .platform-summary--overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .platform-content .exam-table :is(td,th) { padding: .55rem .4rem; }
+}
+.platform-board .platform-search-field input::placeholder { color: var(--text-muted); opacity: 1; }
