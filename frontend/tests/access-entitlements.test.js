@@ -13,13 +13,14 @@ import postcss from 'postcss'
 const server = await createServer({ configLoader: 'runner', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] }, plugins: [{
   name: 'access-fixtures', enforce: 'pre',
   resolveId(id) { if (id.endsWith('/context/AuthContext.jsx')) return '\0access-auth'; if (id.endsWith('/context/WorkspaceContext.jsx')) return '\0access-workspace' },
-  load(id) { if (id === '\0access-auth') return 'export function useAuth(){return globalThis.__accessAuth}'; if (id === '\0access-workspace') return 'export function useWorkspace(){return globalThis.__accessWorkspace}' },
+  load(id) { if (id === '\0access-auth') return 'export function useAuth(){return globalThis.__accessAuth} export function useOptionalAuth(){return globalThis.__accessAuth?.user}'; if (id === '\0access-workspace') return 'export function useWorkspace(){return globalThis.__accessWorkspace}' },
 }] })
 const { default: Setup } = await server.ssrLoadModule('/src/pages/public/OnboardingPage.jsx')
 const { PublicLocaleProvider } = await server.ssrLoadModule('/src/context/PublicLocaleContext.jsx')
 const { LanguageModeProvider } = await server.ssrLoadModule('/src/context/LanguageModeContext.jsx')
 const { default: Gate, PlanDetails } = await server.ssrLoadModule('/src/components/staff/InstitutionAccess.jsx')
 const { SignInPage } = await server.ssrLoadModule('/src/pages/public/PublicPages.jsx')
+const { default: PublicLayout } = await server.ssrLoadModule('/src/layouts/PublicLayout.jsx')
 await server.close()
 const render = (component, props, Provider = PublicLocaleProvider) => renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: ['/signup'] }, React.createElement(Provider, null, React.createElement(component, props))))
 
@@ -139,4 +140,51 @@ test('auth and access styling is scoped, form-first on tablet/mobile, semantic a
   assert.match(html, /name="password"/)
   assert.doesNotMatch(html, /Institution Staff|aria-pressed=|href="\/signup"|href="\/take-exam"/)
   assert.match(html, /Checking your session/)
+  assert.match(html, /class="platform-signin"/)
+  assert.match(html, /href="\/"[^>]*>Back to website/)
+  assert.doesNotMatch(html, /class="auth-brand"|Run your institution|Platform access/)
+})
+
+test('platform sign-in uses standalone shell and theme-safe accessible styling', async () => {
+  const layout = await readFile(new URL('../src/layouts/PublicLayout.jsx', import.meta.url), 'utf8')
+  const auth = await readFile(new URL('../src/pages/public/access-foundation.css', import.meta.url), 'utf8')
+  const theme = await readFile(new URL('../src/styles/theme.css', import.meta.url), 'utf8')
+  const publicCss = await readFile(new URL('../src/pages/public/public-pages.css', import.meta.url), 'utf8')
+  postcss.parse(auth); postcss.parse(publicCss); postcss.parse(theme)
+  assert.match(layout, /const standaloneRoute = platformSignIn \|\|/)
+  assert.match(layout, /public-layout--platform-signin/)
+  assert.match(auth, /\.platform-signin \.public-form \{[^}]*background: transparent/)
+  assert.match(auth, /\.platform-signin \.form-control \{[^}]*font-size: 16px;[^}]*background: var\(--input-bg\)/)
+  assert.match(publicCss, /\.public-form \{[^}]*background: var\(--color-surface\)/)
+  assert.match(theme, /\[data-theme="dark"\] \.public-layout \.public-exam-cta \{[^}]*background: var\(--surface\)/)
+})
+
+test('dedicated administrator form keeps Arabic copy and RTL direction', () => {
+  const old = globalThis.localStorage
+  try {
+    globalThis.localStorage = { getItem: () => 'ar' }
+    globalThis.__accessAuth = { user: null, loading: false }
+    const html = render(SignInPage, { platformOnly: true })
+    assert.match(html, /dir="rtl"/)
+    assert.match(html, /مدير المنصة/)
+    assert.match(html, /name="email"/)
+    assert.match(html, /name="password"/)
+    assert.doesNotMatch(html, /class="auth-brand"|href="\/signup"|href="\/take-exam"/)
+  } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
+})
+
+test('platform sign-in layout omits marketing chrome but retains theme and language controls', () => {
+  globalThis.__accessAuth = { user: null, loading: false }
+  const renderLayout = path => renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: [path] }, React.createElement(PublicLayout)))
+  for (const path of ['/platform/signin', '/platform/signin/']) {
+    const html = renderLayout(path)
+    assert.match(html, /public-layout--platform-signin/)
+    assert.match(html, /class="theme-switch"/)
+    assert.match(html, /class="public-language-switcher/)
+    assert.doesNotMatch(html, /class="public-header|class="public-footer|class="public-mobile-drawer/)
+  }
+  const home = renderLayout('/')
+  assert.match(home, /class="public-header/)
+  assert.match(home, /class="public-footer/)
+  assert.doesNotMatch(home, /public-layout--platform-signin/)
 })

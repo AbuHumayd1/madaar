@@ -50,12 +50,13 @@ function PublicLayoutContent() {
   const outlet = useOutlet()
   const examRoute = /^\/take-exam\/attempt\//.test(pathname)
   const checkoutRoute = pathname === '/checkout' || pathname === '/checkout/return'
-  const standaloneRoute = pathname === '/signin' || pathname === '/signup' || pathname === '/setup' || examRoute || checkoutRoute
+  const platformSignIn = /^\/platform\/signin\/?$/.test(pathname)
+  const standaloneRoute = platformSignIn || pathname === '/signin' || pathname === '/signup' || pathname === '/setup' || examRoute || checkoutRoute
   const marketingRoute = ['/', '/products', '/features', '/how-it-works', '/pricing', '/about', '/contact'].includes(pathname)
   const closeMenu = () => setMenuOpen(false)
 
   return (
-    <PublicLocaleTree><div className={`public-layout${standaloneRoute ? ' public-layout--standalone' : ''}${examRoute ? ' public-layout--exam' : ''}${checkoutRoute ? ' public-layout--checkout' : ''}${marketingRoute ? ' public-layout--marketing' : ''}`}>
+    <PublicLocaleTree><div className={`public-layout${standaloneRoute ? ' public-layout--standalone' : ''}${platformSignIn ? ' public-layout--platform-signin' : ''}${examRoute ? ' public-layout--exam' : ''}${checkoutRoute ? ' public-layout--checkout' : ''}${marketingRoute ? ' public-layout--marketing' : ''}`}>
       {!standaloneRoute && <header className="public-header">
         <LogoWordmark ariaLabel={locale === 'ar' ? translatePublicText('Madaar home') : 'Madaar home'} />
         <PublicNavigation />
