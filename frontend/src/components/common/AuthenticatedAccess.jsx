@@ -12,6 +12,22 @@ import LoadingState from './LoadingState.jsx'
 import LanguageModeControl from './LanguageModeControl.jsx'
 import { SignOutButton } from './AccountMenu.jsx'
 
+// Keep the effect callable in regression tests: server rendering never executes useEffect.
+export function startCandidateAccessCheck({ user, platformOnly, refreshUser, setCandidate, checkCandidateAccess = candidateAccess }) {
+  let cancelled = false
+  const controller = new AbortController()
+  setCandidate(null)
+  const accessRequest = platformOnly ? Promise.resolve(false) : checkCandidateAccess(apiFetch, user, { signal: controller.signal })
+  accessRequest.then(available => {
+    if (!cancelled) setCandidate({ userId: user.id, available })
+  }).catch(error => {
+    if (cancelled) return
+    if (error.status === 401) refreshUser()
+    else setCandidate({ userId: user.id, error: true })
+  })
+  return () => { cancelled = true; controller.abort() }
+}
+
 export default function AuthenticatedAccess({ preferredPortal = null, platformOnly = false }) {
   const { user, refreshUser } = useAuth()
   const workspace = useWorkspace()
@@ -20,19 +36,7 @@ export default function AuthenticatedAccess({ preferredPortal = null, platformOn
   const navigate = useNavigate()
   const [candidate, setCandidate] = useState(null)
   const [retryKey, setRetryKey] = useState(0)
-  useEffect(() => {
-    let cancelled = false
-    const controller = new AbortController()
-    setCandidate(null)
-    (platformOnly ? Promise.resolve(false) : candidateAccess(apiFetch, user, { signal: controller.signal })).then(available => {
-      if (!cancelled) setCandidate({ userId: user.id, available })
-    }).catch(error => {
-      if (cancelled) return
-      if (error.status === 401) refreshUser()
-      else setCandidate({ userId: user.id, error: true })
-    })
-    return () => { cancelled = true; controller.abort() }
-  }, [user.id, user.is_candidate, refreshUser, retryKey, platformOnly])
+  useEffect(() => startCandidateAccessCheck({ user, platformOnly, refreshUser, setCandidate }), [user.id, user.is_candidate, refreshUser, retryKey, platformOnly])
   const resolved = candidate?.userId === user.id
   const loading = workspace.loading || !resolved
   const error = workspace.error || candidate?.error

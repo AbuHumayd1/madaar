@@ -21,6 +21,7 @@ const { LanguageModeProvider } = await server.ssrLoadModule('/src/context/Langua
 const { default: Gate, PlanDetails } = await server.ssrLoadModule('/src/components/staff/InstitutionAccess.jsx')
 const { SignInPage } = await server.ssrLoadModule('/src/pages/public/PublicPages.jsx')
 const { default: PublicLayout } = await server.ssrLoadModule('/src/layouts/PublicLayout.jsx')
+const { startCandidateAccessCheck } = await server.ssrLoadModule('/src/components/common/AuthenticatedAccess.jsx')
 await server.close()
 const render = (component, props, Provider = PublicLocaleProvider) => renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: ['/signup'] }, React.createElement(Provider, null, React.createElement(component, props))))
 
@@ -206,4 +207,62 @@ test('administrator access is discoverable only in the public footer, not the pu
       assert.doesNotMatch(renderLayout('/signin'), /href="\/platform\/signin"/)
     }
   } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
+})
+
+test('post-login administrator access effect does not invoke candidate API or crash', async () => {
+  const states = []
+  let candidateCalls = 0
+  let refreshCalls = 0
+  const dispose = startCandidateAccessCheck({
+    user: { id: 42 }, platformOnly: true,
+    setCandidate: value => { states.push(value) },
+    refreshUser: () => { refreshCalls++ },
+    checkCandidateAccess: async () => { candidateCalls++; return true },
+  })
+  await Promise.resolve()
+  assert.deepEqual(states, [null, { userId: 42, available: false }])
+  assert.equal(candidateCalls, 0)
+  assert.equal(refreshCalls, 0)
+  dispose()
+})
+
+test('ordinary account access resolves the candidate check and ignores late results after cleanup', async () => {
+  const states = []
+  const dispose = startCandidateAccessCheck({
+    user: { id: 7 }, platformOnly: false, setCandidate: value => { states.push(value) },
+    refreshUser: () => assert.fail('unexpected session refresh'),
+    checkCandidateAccess: async (_fetch, user, { signal }) => { assert.equal(user.id, 7); assert.equal(signal.aborted, false); return true },
+  })
+  await Promise.resolve()
+  assert.deepEqual(states, [null, { userId: 7, available: true }])
+  dispose()
+  const late = []
+  let resolve
+  let capturedSignal
+  const cleanup = startCandidateAccessCheck({
+    user: { id: 8 }, platformOnly: false, setCandidate: value => { late.push(value) },
+    refreshUser: () => assert.fail('unexpected session refresh'),
+    checkCandidateAccess: (_fetch, _user, { signal }) => { capturedSignal = signal; return new Promise(done => { resolve = done }) },
+  })
+  cleanup()
+  assert.equal(capturedSignal.aborted, true)
+  resolve(true)
+  await Promise.resolve()
+  assert.deepEqual(late, [null])
+})
+
+test('post-login candidate check distinguishes expired sessions from other failures', async () => {
+  for (const status of [401, 503]) {
+    const states = []
+    let refreshed = 0
+    const dispose = startCandidateAccessCheck({
+      user: { id: 9 }, platformOnly: false, setCandidate: value => { states.push(value) },
+      refreshUser: () => { refreshed++ },
+      checkCandidateAccess: async () => { throw Object.assign(new Error('test failure'), { status }) },
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(refreshed, status === 401 ? 1 : 0)
+    assert.deepEqual(states, status === 401 ? [null] : [null, { userId: 9, error: true }])
+    dispose()
+  }
 })
