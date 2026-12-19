@@ -7,12 +7,13 @@ import { MemoryRouter } from 'react-router-dom'
 import { createServer } from 'vite'
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } })
+const { LanguageModeProvider } = await server.ssrLoadModule('/src/context/LanguageModeContext.jsx')
 const ui = await server.ssrLoadModule('/src/pages/platform/PlatformLibrary.jsx')
 const platform = await server.ssrLoadModule('/src/pages/platform/PlatformPages.jsx')
 const service = await server.ssrLoadModule('/src/services/platformLibrary.js')
 const api = await server.ssrLoadModule('/src/services/api.js')
 await server.close()
-const render = (component, props = {}) => renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(component, props)))
+const render = (component, props = {}) => renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(LanguageModeProvider, null, React.createElement(component, props))))
 const question = { id: 12, subject: 3, text: 'Disposable platform question', question_type: 'multiple_choice', status: 'approved', content_locked: true, revision_number: 1, revision_family: 'family', available_for_new_assessments: false, options: [{ id: 1, text: 'Correct', is_correct: true }], media: [] }
 
 test('library routes inherit platform authority and never require a workspace', async () => {
@@ -29,14 +30,16 @@ test('library routes inherit platform authority and never require a workspace', 
 
 test('library has subject creation and question search filters', () => {
   const html = render(ui.default)
-  for (const label of ['Platform Library', 'Create a platform subject', 'Subject name', 'Subject code', 'Create subject', 'Search questions', 'Difficulty', 'Status', 'Create question']) assert.ok(html.includes(label), label)
-  assert.doesNotMatch(html, /owner_scope|CRUD|tenant/)
+  for (const label of ['Platform Library', 'Subject name', 'Subject code', 'Create subject', 'Search questions', 'Difficulty', 'Status', 'Filters']) assert.ok(html.includes(label), label)
+  assert.match(html, /<details[^>]*><summary>Create subject<\/summary>/)
+  assert.match(html, /<details[^>]*><summary>Filters<\/summary>/)
+  assert.doesNotMatch(html, /Create question|owner_scope|CRUD|tenant/)
 })
 
 test('institution banks provides client selection instead of mixed question data', () => {
   const html = render(ui.InstitutionBanks)
   assert.match(html, /href="\/platform\/clients"/)
-  assert.match(html, /only that client/)
+  assert.match(html, /Open Questions in a client workspace/)
   assert.doesNotMatch(html, /Disposable platform question|<table/)
 })
 

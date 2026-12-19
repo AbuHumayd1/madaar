@@ -41,7 +41,8 @@ test('client directory presents friendly modes, status and detail link', () => {
 })
 
 test('empty search results remain readable and reports keep client links', () => {
-  assert.match(render(ui.ClientTable, { rows: [], t }), /No clients found/)
+  assert.doesNotMatch(render(ui.ClientTable, { rows: [], t }), /<table/)
+  assert.match(render(ui.PlatformEmpty, { children: 'No matching clients' }), /No matching clients/)
   assert.match(render(ui.ClientTable, { rows: [client], reports: true, t }), /Open client reports/)
 })
 

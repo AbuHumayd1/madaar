@@ -27,6 +27,13 @@ export const platformCopy = {
   draft: 'مسودة', review: 'قيد المراجعة', approved: 'معتمد', scheduled: 'مجدول', archived: 'مؤرشف',
   Questions: 'الأسئلة',
   School: 'مدرسة', 'Training Provider': 'جهة تدريب', Other: 'أخرى',
+  'Choose a client to view reports.': 'اختر عميلاً لعرض تقاريره.',
+  'No matching clients': 'لا يوجد عملاء مطابقون',
+  'No clients yet': 'لا يوجد عملاء بعد',
+  'No client reports yet': 'لا توجد تقارير للعملاء بعد',
+  'No exams yet': 'لا توجد اختبارات بعد',
+  'Open Questions in a client workspace.': 'افتح الأسئلة في مساحة عمل العميل.',
+  'Choose a client': 'اختر عميلاً',
   'Scheduled Exams': 'الاختبارات المجدولة',
 }
 
