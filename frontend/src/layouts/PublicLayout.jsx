@@ -108,6 +108,7 @@ function PublicLayoutContent() {
             <Link to="/about">About</Link>
             <Link to="/contact">Contact</Link>
             <Link to="/signin">Sign In</Link>
+            <Link to="/platform/signin">Administrator sign-in</Link>
           </nav>
         </div>
         <div className="public-footer__bottom">
