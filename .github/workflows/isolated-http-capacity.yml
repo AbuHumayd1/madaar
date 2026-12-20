@@ -19,6 +19,10 @@ jobs:
   isolated-capacity:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        threads: [8, 12, 16]
     services:
       postgres:
         image: postgres:16
@@ -68,8 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          echo "CI CPU count: $(nproc); HTTP workers=4 threads=4; total threads=16"
-          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 4 --threads 4 --timeout 60 >/tmp/madaar-http.log 2>&1 &
+          echo "CI CPU count: $(nproc); HTTP workers=2 threads=${{ matrix.threads }}"
+          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads ${{ matrix.threads }} --timeout 60 >/tmp/madaar-http.log 2>&1 &
           server=$!
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
@@ -79,6 +83,9 @@ jobs:
 
   scaled-capacity:
     needs: isolated-capacity
+    # Comparison runs must finish before selecting a validated configuration.
+    # Do not advance automatically using an unvalidated worker profile.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     services:
@@ -130,8 +137,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          echo "CI CPU count: $(nproc); HTTP workers=4 threads=4; total threads=16"
-          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 4 --threads 4 --timeout 60 >/tmp/madaar-http.log 2>&1 &
+          echo "CI CPU count: $(nproc); HTTP workers=2 threads=12"
+          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 12 --timeout 60 >/tmp/madaar-http.log 2>&1 &
           server=$!
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
