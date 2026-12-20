@@ -23,3 +23,11 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
     "anon": "1000/hour",
     "quick_verify_ip": "200/minute",
 })
+
+if os.environ.get("MADAAR_CI_SCALED_CAPACITY") == "1":
+    # 5,000 synthetic browser sessions use one loopback IP. Keep every
+    # per-candidate throttle and PIN check in place.
+    REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
+        "anon": "100000/hour",
+        "quick_verify_ip": "10000/minute",
+    })

@@ -55,31 +55,35 @@ def reconcile(assessment, credentials, report):
     check(results.count() == count, "result count mismatch")
     check(ResultQuestion.objects.filter(result__assessment=assessment).count() == count * QUESTIONS, "result question count mismatch")
 
-    questions = defaultdict(list)
-    for q in AttemptQuestion.objects.filter(attempt__assessment=assessment).select_related("question").order_by("attempt_id", "order"):
-        questions[q.attempt_id].append(q)
-    offered = defaultdict(list)
-    for qid, oid in AttemptQuestionOption.objects.filter(attempt_question__attempt__assessment=assessment).order_by("attempt_question_id", "order").values_list("attempt_question_id", "option_id"):
-        offered[qid].append(oid)
-    answers = {(aid, qid): pk for aid, qid, pk in Answer.objects.filter(attempt__assessment=assessment).values_list("attempt_id", "question_id", "pk")}
-    selections = defaultdict(set)
-    for aid, oid in AnswerSelection.objects.filter(answer__attempt__assessment=assessment).values_list("answer_id", "option_id"):
-        selections[aid].add(oid)
-    check(len(answers) == count * QUESTIONS, "answer count mismatch")
-    check(sum(map(len, questions.values())) == count * QUESTIONS, "attempt question count mismatch")
-    for index, credential in enumerate(credentials):
-        a = by_candidate[credential.candidate_id]
-        check(report["candidate_results"][index]["attempt_id"] == a.pk, "candidate identity mismatch")
-        check(len(questions[a.pk]) == QUESTIONS, "candidate question count mismatch")
-        for ordinal, q in enumerate(questions[a.pk]):
-            ids = offered[q.pk]
-            pos = (SEED + index + ordinal) % len(ids)
-            selected = [ids[pos]]
-            if q.question.question_type == "multiple_select":
-                selected.append(ids[(pos+1) % len(ids)])
-            if ordinal % 23 == 11:
-                selected = selected[:1] if len(selected) > 1 else [ids[(pos+1) % len(ids)]]
-            check(selections[answers[(a.pk, q.question_id)]] == set(selected), "persisted selection mismatch")
+    check(Answer.objects.filter(attempt__assessment=assessment).count() == count * QUESTIONS, "answer count mismatch")
+    check(AttemptQuestion.objects.filter(attempt__assessment=assessment).count() == count * QUESTIONS, "attempt question count mismatch")
+    # Keep reconciliation memory bounded even for 500,000 answers.
+    for offset in range(0, count, 100):
+        slots = list(enumerate(credentials[offset:offset + 100], start=offset))
+        attempt_ids = [by_candidate[c.candidate_id].pk for _, c in slots]
+        questions = defaultdict(list)
+        for q in AttemptQuestion.objects.filter(attempt_id__in=attempt_ids).select_related("question").order_by("attempt_id", "order"):
+            questions[q.attempt_id].append(q)
+        offered = defaultdict(list)
+        for qid, oid in AttemptQuestionOption.objects.filter(attempt_question__attempt_id__in=attempt_ids).order_by("attempt_question_id", "order").values_list("attempt_question_id", "option_id"):
+            offered[qid].append(oid)
+        answers = {(aid, qid): pk for aid, qid, pk in Answer.objects.filter(attempt_id__in=attempt_ids).values_list("attempt_id", "question_id", "pk")}
+        selections = defaultdict(set)
+        for aid, oid in AnswerSelection.objects.filter(answer__attempt_id__in=attempt_ids).values_list("answer_id", "option_id"):
+            selections[aid].add(oid)
+        for index, credential in slots:
+            a = by_candidate[credential.candidate_id]
+            check(report["candidate_results"][index]["attempt_id"] == a.pk, "candidate identity mismatch")
+            check(len(questions[a.pk]) == QUESTIONS, "candidate question count mismatch")
+            for ordinal, q in enumerate(questions[a.pk]):
+                ids = offered[q.pk]
+                pos = (SEED + index + ordinal) % len(ids)
+                selected = [ids[pos]]
+                if q.question.question_type == "multiple_select":
+                    selected.append(ids[(pos+1) % len(ids)])
+                if ordinal % 23 == 11:
+                    selected = selected[:1] if len(selected) > 1 else [ids[(pos+1) % len(ids)]]
+                check(selections[answers[(a.pk, q.question_id)]] == set(selected), "persisted selection mismatch")
     return {"attempts": count, "exact_answers": count * QUESTIONS, "graded_results": results.count()}
 
 
