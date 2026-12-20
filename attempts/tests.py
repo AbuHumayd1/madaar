@@ -461,6 +461,25 @@ class CandidateAttemptAPITests(APITestCase):
         response = self.client.put(self.question_url(attempt, self.mcq, "answer/"), {"selected_options": [self.mcq.options.first().pk], "answered_at": "2099-01-01T00:00:00Z"}, format="json")
         self.assertEqual(response.status_code, 400)
 
+    def test_navigation_projection_preserves_order_review_and_cleared_answers(self):
+        attempt = self.begin()
+        self.answer(attempt, self.multi, list(self.multi.options.values_list("pk", flat=True)[:2]))
+        self.answer(attempt, self.mcq, [self.mcq.options.first().pk])
+        self.answer(attempt, self.mcq, [])
+        self.assertEqual(self.client.patch(
+            self.question_url(attempt, self.multi, "review/"),
+            {"marked_for_review": True}, format="json",
+        ).status_code, 200)
+        response = self.client.get(f"{self.base}{attempt.pk}/questions/")
+        self.assertEqual(response.status_code, 200)
+        expected = [
+            {"id": row.question_id, "order": row.order,
+             "answered": row.question_id == self.multi.pk,
+             "marked_for_review": row.question_id == self.multi.pk}
+            for row in attempt.attempt_questions.order_by("order")
+        ]
+        self.assertEqual(response.data, expected)
+
     def test_navigation_reports_answered_and_unanswered(self):
         attempt = self.begin()
         self.answer(attempt, self.mcq, [self.mcq.options.first().pk])
