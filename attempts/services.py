@@ -187,12 +187,21 @@ def start_access_attempt(context, *, now=None):
             order_rows = list(rows)
             if assessment.randomize_questions:
                 secrets.SystemRandom().shuffle(order_rows)
+            # These snapshot models have no custom save hooks. Bulk insert on
+            # backends that return generated PKs, retaining the portable fallback.
+            question_snapshots = [
+                AttemptQuestion(attempt=attempt, question=row.question, order=position,
+                                marks_available=row.marks)
+                for position, row in enumerate(order_rows, start=1)
+            ]
+            from django.db import connections
+            if connections[attempt._state.db].features.can_return_rows_from_bulk_insert:
+                AttemptQuestion.objects.bulk_create(question_snapshots)
+            else:
+                for snapshot in question_snapshots:
+                    snapshot.save(force_insert=True)
             option_snapshots = []
-            for position, assessment_question in enumerate(order_rows, start=1):
-                attempt_question = AttemptQuestion.objects.create(
-                    attempt=attempt, question=assessment_question.question, order=position,
-                    marks_available=assessment_question.marks,
-                )
+            for attempt_question, assessment_question in zip(question_snapshots, order_rows):
                 options = sorted(assessment_question.question.options.all(), key=lambda option: (option.order, option.pk))
                 if assessment.randomize_options:
                     secrets.SystemRandom().shuffle(options)
