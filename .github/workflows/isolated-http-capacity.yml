@@ -61,13 +61,15 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python manage.py test attempts.test_candidate_execution_lock attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts --noinput
+      - run: python -m unittest discover -s benchmarks -p test_quick_exam_capacity.py
+      - run: python manage.py test attempts.test_candidate_execution_lock attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts attempts.tests.CandidateAttemptAPITests.test_navigation_projection_preserves_order_review_and_cleared_answers --noinput
       - run: python manage.py migrate --noinput
       - name: Benchmark synthetic 100-question exams over loopback
         run: |
           set -euo pipefail
           umask 077
-          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-http.log 2>&1 &
+          echo "CI CPU count: $(nproc); HTTP workers=4 threads=4; total threads=16"
+          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 4 --threads 4 --timeout 60 >/tmp/madaar-http.log 2>&1 &
           server=$!
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
@@ -128,7 +130,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-http.log 2>&1 &
+          echo "CI CPU count: $(nproc); HTTP workers=4 threads=4; total threads=16"
+          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 4 --threads 4 --timeout 60 >/tmp/madaar-http.log 2>&1 &
           server=$!
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
