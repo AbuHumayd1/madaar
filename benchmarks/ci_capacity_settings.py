@@ -14,6 +14,7 @@ if (
 from config.settings.base import *  # noqa: F403,E402
 
 ALLOWED_HOSTS = ["127.0.0.1"]
+MIDDLEWARE = ["benchmarks.ci_timing.CapacityTimingMiddleware", *MIDDLEWARE]
 DEBUG = False
 CELERY_TASK_ALWAYS_EAGER = False
 # Experiment only in guarded disposable CI: reuse each WSGI thread's
