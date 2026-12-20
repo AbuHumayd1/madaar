@@ -78,10 +78,9 @@ class CandidateExamQuestionSerializer(serializers.ModelSerializer):
         }
 
     def get_selected_options(self, obj):
-        answer = Answer.objects.filter(attempt=obj.attempt, question_id=obj.question_id).first()
-        if answer is None:
-            return []
-        return list(answer.selections.order_by("option_id").values_list("option_id", flat=True))
+        return list(AnswerSelection.objects.filter(
+            answer__attempt_id=obj.attempt_id, answer__question_id=obj.question_id,
+        ).order_by("option_id").values_list("option_id", flat=True))
 
 
 class CandidateNavigationSerializer(serializers.ModelSerializer):
