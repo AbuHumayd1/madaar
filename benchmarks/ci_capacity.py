@@ -119,6 +119,9 @@ def main():
                 print(json.dumps({"cohort": cohort, "db_reconciliation": reconcile(assessment, credentials, report)}, sort_keys=True), flush=True)
             check(report["correctness"]["client_result"] == "PASS", "HTTP correctness/performance gate failed")
             check(aggregate["answer_save"]["p95_ms"] <= 500, "answer save p95 exceeds 500ms")
+            check(aggregate["question_retrieve"]["p95_ms"] <= 1000, "question retrieval p95 exceeds 1000ms")
+            check(aggregate["quick_verify"]["p95_ms"] <= 3000, "verification p95 exceeds 3000ms")
+            check(report["primary_cohort_metrics"]["attempt_start"]["p95_ms"] <= 3000, "primary start p95 exceeds 3000ms")
             check(report["primary_cohort_metrics"]["attempt_submit"]["p95_ms"] <= 2000, "submit p95 exceeds 2000ms")
             print(f"PASS cohort={cohort}", flush=True)
         finally:
