@@ -61,6 +61,7 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
+      - run: python manage.py test attempts.test_candidate_execution_lock --noinput
       - run: python manage.py migrate --noinput
       - name: Benchmark synthetic 100-question exams over loopback
         run: |
