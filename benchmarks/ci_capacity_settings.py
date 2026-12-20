@@ -1,0 +1,25 @@
+"""Ephemeral GitHub Actions HTTP capacity settings. Not deployment settings."""
+import os
+from django.core.exceptions import ImproperlyConfigured
+
+if (
+    os.environ.get("GITHUB_ACTIONS") != "true"
+    or os.environ.get("GITHUB_REPOSITORY", "").casefold() != "abuhumayd1/madaar"
+    or os.environ.get("DATABASE_URL") != "postgresql://madaar_capacity_ci:ci-only@127.0.0.1:5432/madaar_capacity_ci"
+    or os.environ.get("CELERY_BROKER_URL") != "redis://127.0.0.1:6379/0"
+    or os.environ.get("DJANGO_SETTINGS_MODULE") != "benchmarks.ci_capacity_settings"
+):
+    raise ImproperlyConfigured("Capacity CI requires its dedicated ephemeral services.")
+
+from config.settings.base import *  # noqa: F403,E402
+
+ALLOWED_HOSTS = ["127.0.0.1"]
+DEBUG = False
+CELERY_TASK_ALWAYS_EAGER = False
+# All virtual users share the runner's loopback IP. Relax only shared-IP
+# budgets here; per-candidate authentication and request limits are unchanged.
+# Never import this module into staging or production.
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
+    "anon": "1000/hour",
+    "quick_verify_ip": "200/minute",
+})
