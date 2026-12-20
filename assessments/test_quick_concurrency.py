@@ -106,14 +106,14 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assertEqual(self.while_paused(holder, other), self.candidates[1].pk)
 
     def test_different_candidate_start_progresses_while_first_copies_questions(self):
-        original = AttemptQuestion.objects.create
+        original = AttemptQuestion.objects.bulk_create
 
         def holder(pause):
-            def create(**kwargs):
-                if kwargs["attempt"].candidate_id == self.candidates[0].pk:
+            def create(rows, **kwargs):
+                if rows and rows[0].attempt.candidate_id == self.candidates[0].pk:
                     pause()
-                return original(**kwargs)
-            with patch("attempts.services.AttemptQuestion.objects.create", side_effect=create):
+                return original(rows, **kwargs)
+            with patch("attempts.services.AttemptQuestion.objects.bulk_create", side_effect=create):
                 self.start(0)
 
         second, created = self.while_paused(holder, lambda: self.start(1))
@@ -384,13 +384,13 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assert_lifecycle_writer_first_rejects_start(archive, "not_open")
 
     def test_revision_and_option_content_remain_immutable_during_snapshot_copy(self):
-        original = AttemptQuestion.objects.create
+        original = AttemptQuestion.objects.bulk_create
 
         def holder(pause):
-            def create(**kwargs):
+            def create(rows, **kwargs):
                 pause()
-                return original(**kwargs)
-            with patch("attempts.services.AttemptQuestion.objects.create", side_effect=create):
+                return original(rows, **kwargs)
+            with patch("attempts.services.AttemptQuestion.objects.bulk_create", side_effect=create):
                 self.start(0)
 
         def immutable_writer():
