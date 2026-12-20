@@ -16,6 +16,11 @@ from config.settings.base import *  # noqa: F403,E402
 ALLOWED_HOSTS = ["127.0.0.1"]
 DEBUG = False
 CELERY_TASK_ALWAYS_EAGER = False
+# Experiment only in guarded disposable CI: reuse each WSGI thread's
+# connection, with Django health checks after idle/reused connections.
+# Production and ordinary regression settings retain their defaults.
+DATABASES["default"]["CONN_MAX_AGE"] = 60
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 # All virtual users share the runner's loopback IP. Relax only shared-IP
 # budgets here; per-candidate authentication and request limits are unchanged.
 # Never import this module into staging or production.
