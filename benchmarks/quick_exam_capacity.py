@@ -623,7 +623,16 @@ def save_answer(client, state, question, selected):
 def terminal_signature(data):
     require(isinstance(data, dict) and positive_id(data.get("id")) and
             data.get("status") in {"submitted", "expired"} and isinstance(data.get("submitted_at"), str))
-    return {key: data.get(key) for key in ("id", "status", "submitted_at", "immediate_score")}
+    # The submit response encodes UTC while the detail serializer may use
+    # the configured local timezone. Compare the instant, not its spelling.
+    try:
+        submitted = dt.datetime.fromisoformat(data["submitted_at"].replace("Z", "+00:00"))
+        require(submitted.utcoffset() is not None)
+    except (ValueError, TypeError):
+        raise HarnessError("contract_failure") from None
+    return {"id": data["id"], "status": data["status"],
+            "submitted_at": submitted.astimezone(dt.timezone.utc).isoformat(),
+            "immediate_score": data.get("immediate_score")}
 
 
 @dataclass(frozen=True)

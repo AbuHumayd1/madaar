@@ -453,11 +453,16 @@ class StateContractTests(unittest.TestCase):
                 h.repeated_start(client, state)
 
     def test_submit_signature_ignores_only_response_message(self):
-        data = {"id": 1, "status": "submitted", "submitted_at": "fixed", "immediate_score": None, "detail": "first"}
+        data = {"id": 1, "status": "submitted", "submitted_at": "2030-01-01T11:58:00Z", "immediate_score": None, "detail": "first"}
         self.assertEqual(h.terminal_signature(data), h.terminal_signature(dict(data, detail="repeated")))
-        for key, value in [("id", 2), ("submitted_at", "changed"), ("status", "expired"),
+        self.assertEqual(h.terminal_signature(data),
+                         h.terminal_signature(dict(data, submitted_at="2030-01-01T12:58:00+01:00")))
+        for key, value in [("id", 2), ("submitted_at", "2030-01-01T11:58:01Z"), ("status", "expired"),
                            ("immediate_score", {"marks_obtained": "1"})]:
             self.assertNotEqual(h.terminal_signature(data), h.terminal_signature(dict(data, **{key: value})))
+        for invalid in ("not-a-timestamp", "2030-01-01T11:58:00"):
+            with self.assertRaises(h.HarnessError):
+                h.terminal_signature(dict(data, submitted_at=invalid))
 
     def test_navigation_order_and_summary_deadline_recovery(self):
         state = h.Expected(attempt=1, deadline="fixed")

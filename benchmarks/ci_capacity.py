@@ -104,9 +104,12 @@ def main():
                               "correctness": {k: v for k, v in report["correctness"].items() if k != "server_db_checks"},
                               "spike_windows_seconds": report["spike_windows_seconds"],
                               "primary_cohort_metrics": report["primary_cohort_metrics"]}, sort_keys=True), flush=True)
+            # If all submissions were acknowledged, reconcile even when a
+            # separate client or latency gate fails. Never advance on failure.
+            if report["correctness"]["submissions_completed"] == cohort:
+                assessment = Assessment.objects.get(quick_configuration__exam_code=credentials[0].exam_code)
+                print(json.dumps({"cohort": cohort, "db_reconciliation": reconcile(assessment, credentials, report)}, sort_keys=True), flush=True)
             check(report["correctness"]["client_result"] == "PASS", "HTTP correctness/performance gate failed")
-            assessment = Assessment.objects.get(quick_configuration__exam_code=credentials[0].exam_code)
-            print(json.dumps({"cohort": cohort, "db_reconciliation": reconcile(assessment, credentials, report)}, sort_keys=True), flush=True)
             check(aggregate["answer_save"]["p95_ms"] <= 500, "answer save p95 exceeds 500ms")
             check(report["primary_cohort_metrics"]["attempt_submit"]["p95_ms"] <= 2000, "submit p95 exceeds 2000ms")
             print(f"PASS cohort={cohort}", flush=True)
