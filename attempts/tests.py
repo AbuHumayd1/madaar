@@ -156,6 +156,23 @@ class CandidateAttemptAPITests(APITestCase):
     def answer(self, attempt, question, option_ids):
         return self.client.put(self.question_url(attempt, question, "answer/"), {"selected_options": option_ids}, format="json")
 
+    def test_snapshot_creation_batches_question_inserts(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        if not connection.features.can_return_rows_from_bulk_insert:
+            self.skipTest("Backend does not return bulk insert primary keys")
+        with CaptureQueriesContext(connection) as queries:
+            attempt = self.begin()
+        inserts = [q["sql"] for q in queries.captured_queries
+                   if 'INSERT INTO "attempts_attemptquestion"' in q["sql"]]
+        self.assertEqual(len(inserts), 1)
+        self.assertEqual(attempt.attempt_questions.count(), 4)
+        for row in attempt.attempt_questions.all():
+            self.assertEqual(
+                set(row.ordered_options.values_list("option_id", flat=True)),
+                set(row.question.options.values_list("pk", flat=True)),
+            )
+
     def test_eligible_candidate_starts(self):
         response = self.start()
         self.assertEqual(response.status_code, 201, response.data)
