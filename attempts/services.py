@@ -16,7 +16,7 @@ from institutions.models import Institution
 from questions.models import Question
 from .models import Attempt, AttemptGradingJob, AttemptQuestion, AttemptQuestionOption
 from .access import ExamAccessContext, validate_quick_context, validate_quick_read_context
-from .locking import locked_get, shared_row
+from .locking import candidate_execution_lock, locked_get, shared_row
 from .tenancy import (
     active_group_ids_for_candidate, assessment_window_state, candidates_for_user,
 )
@@ -370,7 +370,7 @@ def lock_access_attempt(context, attempt_id):
     else:
         # Portal access also keeps live authorization stable after narrowing joins.
         shared_row(Institution, context.institution.pk)
-        Candidate.objects.select_for_update().get(pk=context.candidate.pk)
+        candidate_execution_lock(Candidate.objects.all()).get(pk=context.candidate.pk)
         shared_row(Assessment, context.assessment.pk)
     filters = dict(pk=attempt_id, candidate_id=context.candidate.pk, assessment_id=context.assessment.pk,
                    institution_id=context.institution.pk, candidate__status=Candidate.Status.ACTIVE,
