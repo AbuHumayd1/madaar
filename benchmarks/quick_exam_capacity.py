@@ -36,6 +36,7 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SAMPLES = 500000  # Hard bound; accommodates 100-candidate media/recovery traffic.
 PRODUCTION_HOSTS = frozenset({
     "madaar.pages.dev",
+    "madaar-api.onrender.com",
     "madaar-production.example.invalid",
 })
 OPERATIONS = frozenset({
