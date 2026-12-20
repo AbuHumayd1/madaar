@@ -11,7 +11,7 @@ from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 
 from attempts.access import ExamAccessContext
-from attempts.locking import shared_row
+from attempts.locking import candidate_execution_lock, shared_row
 from institutions.models import Institution
 from audit.models import AuditEvent
 from audit.services import record_event
@@ -57,7 +57,7 @@ def _locked_credential(credential_id):
     # Shared reads block invalidating writers without serializing independent candidates.
     try:
         institution = shared_row(Institution, identity["configuration__assessment__institution_id"])
-        candidate = Candidate.objects.select_for_update().filter(pk=identity["candidate_id"]).first()
+        candidate = candidate_execution_lock(Candidate.objects.all()).filter(pk=identity["candidate_id"]).first()
         assessment = shared_row(Assessment, identity["configuration__assessment_id"])
         if assessment.institution_id != institution.pk:
             return None
