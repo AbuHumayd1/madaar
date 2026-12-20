@@ -1102,6 +1102,23 @@ class TransportDiagnosticTests(unittest.TestCase):
         self.assertEqual(reply.classification, "UNEXPECTED_FAILURE")
         self.assertIsNone(reply.transport_error.winerror)
 
+    def test_matched_ci_timings_are_numeric_and_loopback_only(self):
+        for target, value, expected in (
+            ("http://127.0.0.1:8765/api/v1", "120", 120.0),
+            ("http://localhost/api/v1", "120", None),
+            ("http://127.0.0.1:8765/api/v1", "nan", None),
+        ):
+            with self.subTest(target=target, value=value):
+                client = h.Client(target, h.Metrics())
+                client.opener = Mock()
+                client.opener.open.return_value = FakeResponse(
+                    {"id": 1}, headers={"X-Madaar-CI-App-Ms": value})
+                with patch.object(h.time, "perf_counter", side_effect=[10, 10.5, 10.6, 10.7]):
+                    self.request(client)
+                sample = client.metrics.samples[0]
+                self.assertEqual(sample.ci_app_ms, expected)
+                self.assertEqual(sample.ci_outside_app_ms, 380.0 if expected is not None else None)
+
     def test_timing_stages_and_primary_duration_exclude_external_waits(self):
         client = self.client()
         client.csrf, client.candidate_index = "SECRET_CSRF", 0
