@@ -61,17 +61,17 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python manage.py test attempts.test_candidate_execution_lock --noinput
+      - run: python manage.py test attempts.test_candidate_execution_lock attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts --noinput
       - run: python manage.py migrate --noinput
       - name: Benchmark synthetic 100-question exams over loopback
         run: |
           set -euo pipefail
           umask 077
-          gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-http.log 2>&1 &
+          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-http.log 2>&1 &
           server=$!
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          trap 'kill "$server" "$worker" 2>/dev/null || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          trap 'kill "$server" "$worker" 2>/dev/null || true; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
           python -m benchmarks.ci_capacity
 
@@ -128,11 +128,11 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-http.log 2>&1 &
+          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-http.log 2>&1 &
           server=$!
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          trap 'kill "$server" "$worker" 2>/dev/null || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          trap 'kill "$server" "$worker" 2>/dev/null || true; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
           ulimit -n
           python -m benchmarks.ci_scaled_capacity
