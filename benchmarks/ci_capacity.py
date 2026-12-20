@@ -102,7 +102,7 @@ def main():
             # Accelerated workload, not a two-hour endurance simulation.
             profile = Profile("development", 0.5, 1.0, 10, 120, QUESTIONS, 60)
             report = run_benchmark(TARGET, credentials, profile, seed=SEED, admission_interval=0.2, timeout=30)
-            aggregate = {name: {k: row[k] for k in ("requests", "p50_ms", "p95_ms", "p99_ms", "unexpected_failures", "timeouts")}
+            aggregate = {name: {k: row[k] for k in ("requests", "p50_ms", "p95_ms", "p99_ms", "unexpected_failures", "timeouts", "stage_timings_ms")}
                          for name, row in report["operations"].items()}
             print(json.dumps({"cohort": cohort, "scope": "loopback HTTP, accelerated", "operations": aggregate,
                               "correctness": {k: v for k, v in report["correctness"].items() if k != "server_db_checks"},
