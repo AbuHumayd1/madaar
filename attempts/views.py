@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -16,7 +16,7 @@ from .models import Answer, AnswerSelection, Attempt, AttemptQuestion, AttemptQu
 from .permissions import IsCandidateUser
 from .serializers import (
     AnswerWriteSerializer, CandidateAttemptSerializer, CandidateExamQuestionSerializer,
-    CandidateNavigationSerializer, ReviewFlagSerializer, StaffAttemptSerializer,
+    ReviewFlagSerializer, StaffAttemptSerializer,
     IntegrityEventSerializer, StartAttemptResponseSerializer, StartAttemptSerializer,
 )
 from .integrity import ClosedAttemptIntegrityEvent, integrity_state, record_integrity_signal
@@ -181,11 +181,18 @@ class AttemptQuestionListView(CandidateAttemptAccessMixin, APIView):
 
     def get(self, request, attempt_id):
         def prepare(attempt):
-            answered = set(AnswerSelection.objects.filter(answer__attempt=attempt).values_list(
-                "answer__question_id", flat=True,
-            ).distinct())
-            queryset = attempt.attempt_questions.order_by("order")
-            return CandidateNavigationSerializer(queryset, many=True, context={"answered_question_ids": answered}).data
+            # One narrow, statement-consistent read; no per-row model/DRF
+            # construction. Keep the same explicit candidate-safe field allowlist.
+            selections = AnswerSelection.objects.filter(
+                answer__attempt_id=attempt.pk, answer__question_id=OuterRef("question_id"),
+            )
+            rows = attempt.attempt_questions.annotate(
+                answered=Exists(selections),
+            ).order_by("order").values_list("question_id", "order", "answered", "marked_for_review")
+            return [
+                {"id": question_id, "order": order, "answered": answered, "marked_for_review": review}
+                for question_id, order, answered, review in rows
+            ]
         return self.read_response(request, attempt_id, prepare)
 
 
