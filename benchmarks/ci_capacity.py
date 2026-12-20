@@ -107,7 +107,11 @@ def main():
             print(json.dumps({"cohort": cohort, "scope": "loopback HTTP, accelerated", "operations": aggregate,
                               "correctness": {k: v for k, v in report["correctness"].items() if k != "server_db_checks"},
                               "spike_windows_seconds": report["spike_windows_seconds"],
-                              "primary_cohort_metrics": report["primary_cohort_metrics"]}, sort_keys=True), flush=True)
+                              "primary_cohort_metrics": report["primary_cohort_metrics"],
+                              "failed_http_status_counts": {
+                                  str(code): sum(row["http_status"] == code for row in report["candidate_results"])
+                                  for code in sorted({row["http_status"] for row in report["candidate_results"] if row["http_status"] is not None})
+                              }}, sort_keys=True), flush=True)
             # If all submissions were acknowledged, reconcile even when a
             # separate client or latency gate fails. Never advance on failure.
             if report["correctness"]["submissions_completed"] == cohort:
