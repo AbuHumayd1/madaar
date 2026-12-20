@@ -195,7 +195,7 @@ class AttemptQuestionDetailView(CandidateAttemptAccessMixin, APIView):
     def get(self, request, attempt_id, question_id):
         def prepare(attempt):
             row = get_object_or_404(
-                AttemptQuestion.objects.select_related("question", "attempt__assessment").prefetch_related("ordered_options__option"),
+                AttemptQuestion.objects.select_related("question").prefetch_related("ordered_options__option"),
                 attempt=attempt, question_id=question_id,
             )
             return CandidateExamQuestionSerializer(row).data
@@ -219,7 +219,9 @@ class AttemptAnswerView(CandidateAttemptAccessMixin, APIView):
             return Response({"detail": "Attempt has expired; answers are locked."}, status=status.HTTP_409_CONFLICT)
         if attempt.status != Attempt.Status.IN_PROGRESS:
             raise AttemptConflict("Answers can only be changed during an in-progress attempt.")
-        attempt_question = get_object_or_404(AttemptQuestion, attempt=attempt, question_id=question_id)
+        attempt_question = get_object_or_404(
+            AttemptQuestion.objects.select_related("question"), attempt=attempt, question_id=question_id,
+        )
         serializer = AnswerWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         option_ids = serializer.validated_data["selected_options"]
@@ -242,7 +244,7 @@ class AttemptAnswerView(CandidateAttemptAccessMixin, APIView):
             else:
                 answer.answered_at = now
                 answer.save(update_fields=("answered_at", "updated_at"))
-            answer.selections.all().delete()
+                answer.selections.all().delete()
             AnswerSelection.objects.bulk_create([
                 AnswerSelection(answer=answer, option_id=option_id) for option_id in option_ids
             ])
