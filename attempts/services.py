@@ -98,7 +98,9 @@ def _validate_assessment_for_candidate(
         # fields only; do not repeatedly hydrate question text, explanations,
         # metadata or option text for every candidate in a start burst.
         rows = list(assessment.assessment_questions.select_related("question").only(
-            "id", "question_id", "order", "marks", "question__id",
+            # Include the reverse-manager FK: deferring assessment_id causes
+            # Django to fetch it separately for every AssessmentQuestion.
+            "id", "assessment_id", "question_id", "order", "marks", "question__id",
             "question__institution_id", "question__subject_id",
             "question__question_type", "question__status", "question__content_locked",
         ).prefetch_related(Prefetch(

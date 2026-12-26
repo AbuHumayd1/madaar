@@ -156,6 +156,23 @@ class CandidateAttemptAPITests(APITestCase):
     def answer(self, attempt, question, option_ids):
         return self.client.put(self.question_url(attempt, question, "answer/"), {"selected_options": option_ids}, format="json")
 
+    def test_start_validation_loads_assessment_question_links_in_one_query(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from .services import _validate_assessment_for_candidate
+
+        with CaptureQueriesContext(connection) as queries:
+            rows = _validate_assessment_for_candidate(
+                self.assessment, self.candidate, timezone.now(),
+            )
+        link_queries = [
+            query["sql"] for query in queries.captured_queries
+            if 'FROM "assessments_assessmentquestion"' in query["sql"]
+        ]
+        self.assertEqual(len(link_queries), 1, link_queries)
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all("assessment_id" not in row.get_deferred_fields() for row in rows))
+
     def test_snapshot_creation_batches_question_inserts(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
