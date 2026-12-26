@@ -122,9 +122,12 @@ test('selected plan persists through registration redirect and safe sign-in retu
 test('setup exposes plan review/change with broad institution types and no checkout', () => {
   globalThis.__pricingAuth = { user: { id: 7, email: 'owner@example.test' }, loading: false }
   const html = render(Setup, '/setup?plan=growth')
-  assert.match(html, /You selected/)
-  assert.match(html, /<strong>Growth<\/strong>/)
-  assert.match(html, /id="requested-plan"/)
+  assert.match(html, /<label[^>]*for="requested-plan"[^>]*>Workspace plan<\/label>/)
+  assert.match(html, /<select[^>]*id="requested-plan"[^>]*>/)
+  assert.match(html, /<option value="growth" selected="">Growth<\/option>/)
+  assert.match(html, /href="\/pricing">Compare workspace plans<\/a>/)
+  assert.match(html, /Workspace access starts after payment is verified/)
+  assert.doesNotMatch(html, /You selected/)
   for (const type of ['school','training','professional_exam','madrasah','cbt','competition','ngo','higher_education','other']) assert.ok(html.includes(`value="${type}"`), type)
   assert.doesNotMatch(html, /name="(?:card|price|payment|plan|capability_grants)"/)
   const invalid = render(Setup, '/setup?plan=free')
@@ -151,7 +154,7 @@ test('Arabic pricing and plan review use RTL while responsive comparison avoids 
     const html = render(PricingPage)
     for (const phrase of ['dir="rtl"','أدر الأساسيات','شغّل المؤسسة','افهم وحسّن','خصّص وتوسّع','التوزيع قيد المراجعة']) assert.ok(html.includes(phrase), phrase)
     globalThis.__pricingAuth = { user: { id: 7, email: 'owner@example.test' }, loading: false }
-    assert.match(render(Setup, '/setup?plan=growth'), /خطة مساحة العمل المطلوبة/)
+    assert.match(render(Setup, '/setup?plan=growth'), /<label[^>]*for="requested-plan"[^>]*>خطة مساحة العمل<\/label>/)
   } finally { if (old === undefined) delete globalThis.localStorage; else globalThis.localStorage = old }
   const css = await readFile(new URL('../src/pages/public/workspace-pricing.css', import.meta.url), 'utf8')
   postcss.parse(css)
