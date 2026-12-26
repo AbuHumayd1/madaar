@@ -87,7 +87,10 @@ QUICK_EXAM_SESSION_BASE_SECONDS = max(1, int(os.getenv("QUICK_EXAM_SESSION_BASE_
 QUICK_EXAM_RECOVERY_BUFFER_SECONDS = max(1, int(os.getenv("QUICK_EXAM_RECOVERY_BUFFER_SECONDS", "7200")))
 QUICK_EXAM_COOKIE_SECURE = False
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
+    # quick_verify_ip counts failed sign-ins only; the total counts every one.
     "quick_verify_ip": "10/minute", "quick_verify_identifier": "5/minute", "quick_exam_requests": "600/minute",
+    "quick_verify_ip_total": os.getenv("MADAAR_QUICK_VERIFY_IP_TOTAL_RATE", "300/minute"),
+    "public_bootstrap": "1200/minute",
 })
 
 # Controlled benchmark instrumentation; absence of configuration is inert.
