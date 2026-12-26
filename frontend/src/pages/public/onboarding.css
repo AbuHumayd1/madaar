@@ -1,35 +1,133 @@
-.onboarding { min-width: 0; }
-.onboarding .setup-aside__top { flex-wrap: wrap; gap: 1rem; }
-.onboarding .setup-aside { padding-block-start: 4rem; }
-.onboarding .wordmark { color: inherit; min-width: 0; }
-.onboarding .setup-content { min-width: 0; }
-.onboarding .setup-aside__main { max-width: 34rem; }
-.onboarding .setup-aside__main h1 { font-size: clamp(2rem, 3.5vw, 3.4rem); }
-.onboarding .setup-form-wrap { width: 100%; max-width: 35rem; }
-.onboarding-fields { border: 0; padding: 0; margin: 0; display: grid; gap: 1.2rem; min-width: 0; }
+/* Onboarding only: do not change the shared sign-in or candidate surfaces. */
+.public-page.madaar-access.onboarding {
+  grid-template-columns: clamp(18rem, 31vw, 29rem) minmax(0, 1fr);
+  min-width: 0;
+}
+:root:not([data-theme="dark"]) .madaar-access.onboarding {
+  --bg: #f4f6fa;
+  --surface: #fff;
+  --surface-elevated: #f9fafc;
+  --input-bg: #fff;
+  --border: #d4dbe6;
+  --text: #25334b;
+  --text-muted: #526079;
+}
+.onboarding.madaar-access .auth-brand {
+  padding: clamp(1.75rem, 3.5vw, 3rem);
+  justify-content: center;
+  gap: 2.5rem;
+}
+.onboarding.madaar-access .auth-brand__identity { gap: .55rem; }
+.onboarding.madaar-access .auth-brand__proposition {
+  font-size: clamp(1.7rem, 2.3vw, 2.45rem);
+  line-height: 1.3;
+  max-width: 18ch;
+}
+.onboarding.madaar-access .auth-brand__description { margin-block: 1rem 0; line-height: 1.6; }
+.onboarding.madaar-access :is(.auth-brand__eyebrow, .auth-brand__connections, .auth-brand__philosophy) { display: none; }
+.onboarding.madaar-access .setup-content {
+  min-width: 0;
+  padding: 3.75rem 2rem 1.75rem;
+}
+.onboarding.madaar-access .setup-form-wrap {
+  width: 100%;
+  max-width: 32rem;
+  padding: clamp(1.25rem, 2.2vw, 2rem);
+  border-radius: 1rem;
+  background: var(--surface);
+  box-shadow: 0 8px 28px #14244408;
+}
+.onboarding-mobile-brand { display: none; }
+.onboarding.madaar-access .setup-form-heading { margin: 0 0 1.15rem; }
+.onboarding.madaar-access .setup-form-heading h1 {
+  font-size: clamp(1.6rem, 2.4vw, 2rem);
+  margin: 0 0 .35rem;
+}
+.onboarding.madaar-access .setup-form-heading p { margin: 0; font-size: .87rem; line-height: 1.5; }
+.onboarding.madaar-access .setup-form-heading .onboarding-identity { margin-block-start: .5rem; }
+.onboarding .onboarding-identity { overflow-wrap: anywhere; }
+.onboarding.madaar-access .requested-plan {
+  display: grid;
+  gap: .5rem;
+  margin: 0 0 1.1rem;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--surface-elevated);
+}
+.onboarding-plan-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .35rem .75rem; }
+.onboarding.madaar-access .onboarding-plan-heading .form-label { margin: 0; }
+.onboarding.madaar-access .requested-plan a { font-size: .78rem; font-weight: 600; text-underline-offset: .15em; }
+.onboarding.madaar-access .requested-plan small { font-size: .76rem; line-height: 1.45; }
+.onboarding.madaar-access .requested-plan [role="alert"] { color: var(--danger, #b42318); }
+.onboarding.madaar-access .public-form.setup-form {
+  display: grid;
+  gap: .85rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.onboarding-fields { border: 0; padding: 0; margin: 0; display: grid; gap: .8rem; min-width: 0; }
 .onboarding-fields > .public-locale, .onboarding-name-grid > .public-locale { min-width: 0; }
-.onboarding .form-control { width: 100%; min-width: 0; }
-.onboarding .form-label { display: block; margin-block-end: .5rem; }
-.onboarding .form-hint, .onboarding-field-error { display: block; margin-block-start: .4rem; }
+.onboarding-name-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.onboarding.madaar-access .form-field { margin: 0; min-width: 0; }
+.onboarding.madaar-access .form-label { display: block; margin: 0 0 .35rem; font-size: .84rem; color: var(--text); }
+.onboarding.madaar-access .form-control {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .6rem .75rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+}
+.onboarding.madaar-access :is(.form-hint, .onboarding-field-error) {
+  display: block;
+  margin: .35rem 0 0;
+  text-align: start;
+  font-size: .76rem;
+  line-height: 1.45;
+}
 .onboarding-field-error { color: var(--danger, #b42318); }
-.onboarding-name-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.onboarding-steps { display: grid; gap: .8rem; padding-inline-start: 1.4rem; margin-block: 2rem; }
-.onboarding-steps li[aria-current="step"] { font-weight: 700; }
-.onboarding-identity { overflow-wrap: anywhere; }
-.onboarding .setup-aside__footer a { color: inherit; text-decoration: underline; text-underline-offset: .2rem; }
-.onboarding a:focus-visible, .onboarding input:focus-visible, .onboarding select:focus-visible { outline: 3px solid #818cf8; outline-offset: 3px; }
+.onboarding.madaar-access .form-control[aria-invalid="true"] { border-color: var(--danger, #b42318); }
+.onboarding.madaar-access .setup-submit { width: 100%; min-height: 46px; padding: .65rem 1rem; }
+.onboarding-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  border-block-start: 1px solid var(--border);
+  padding-block-start: .9rem;
+  margin-block-start: 1rem;
+}
+.onboarding.madaar-access .onboarding-footer .setup-help {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  font-size: .82rem;
+  line-height: 1.5;
+}
+.onboarding.madaar-access :is(a, button, input, select):focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
 .auth-form__foot:has(> .button) { display: flex; justify-content: center; flex-wrap: wrap; gap: .75rem; }
 @media (max-width: 1000px) {
-  .public-setup.onboarding { grid-template-columns: minmax(0, 1fr); }
-  .onboarding .setup-aside { padding: 4rem 2rem 2rem; }
-  .onboarding .setup-aside { min-height: auto; }
-  .onboarding .setup-aside__main { margin-block: 2rem; }
-  .onboarding .setup-aside__footer { margin-block-start: 0; }
-  .onboarding .setup-content { padding: 2rem; }
+  .public-page.madaar-access.onboarding { grid-template-columns: minmax(0, 1fr); }
+  .onboarding.madaar-access > .public-locale { display: none; }
+  .onboarding.madaar-access .setup-content { grid-row: 1; padding: 3.75rem 1.25rem 1.5rem; }
+  .onboarding-mobile-brand { display: block; margin-block-end: 1.15rem; }
+  .onboarding-mobile-brand .wordmark { color: var(--text); }
 }
 @media (max-width: 480px) {
-  .onboarding .setup-aside, .onboarding .setup-content { padding: 1.25rem; }
-  .onboarding .setup-aside { padding-block-start: 4rem; }
+  .onboarding.madaar-access .setup-content { padding: 3.5rem .9rem 1rem; align-items: start; }
+  .onboarding.madaar-access .setup-form-wrap { padding: 1.15rem; border-radius: .85rem; }
+}
+@media (max-width: 350px) {
   .onboarding-name-grid { grid-template-columns: minmax(0, 1fr); }
-  .onboarding .setup-submit { width: 100%; }
 }

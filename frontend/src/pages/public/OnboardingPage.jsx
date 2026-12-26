@@ -153,17 +153,19 @@ export default function OnboardingPage({ registration = false }) {
   return <PublicLocaleTree><div className="public-page public-setup onboarding madaar-access">
     <AuthBrand setup />
     <section className="setup-content"><div className="setup-form-wrap">
+      <div className="onboarding-mobile-brand"><LogoWordmark ariaLabel={locale === 'ar' ? translatePublicText('Madaar home') : 'Madaar home'} /></div>
       {expired ? <><h2>Sign in to continue</h2><p role="alert">Your session has expired. Sign in again to set up your workspace.</p><Button as={Link} to="/signin" state={setupReturn}>Sign In</Button></> : <>
         <header className="setup-form-heading"><h1>{user ? 'Create your workspace' : 'Create your account'}</h1><p>{user ? 'You will be the administrator of this workspace.' : 'Create an account, then set up your workspace.'}</p>
           {user && <p className="onboarding-identity"><bdi>{user.email}</bdi> · <Link to="/signin">Account access</Link></p>}
         </header>
         <section className="requested-plan" aria-label="Workspace plan request">
-          <label className="form-label" htmlFor="requested-plan">Requested workspace plan</label>
+          <div className="onboarding-plan-heading">
+            <label className="form-label" htmlFor="requested-plan">Workspace plan</label>
+            <Link to="/pricing">Compare workspace plans</Link>
+          </div>
           <select id="requested-plan" className="form-control" value={selection.plan} disabled={busy || Boolean(createdId)} aria-invalid={selection.invalid || undefined} aria-describedby="requested-plan-help" onChange={event => changePlan(event.target.value)}><option value="">Choose a plan later</option>{workspacePlans.map(plan => <option key={plan} value={plan}>{planName(plan)}</option>)}</select>
-          <small id="requested-plan-help">Choose your plan, create your institution, then complete checkout. Workspace access starts after payment is verified.</small>
-          {selection.plan && <p><span>You selected</span> <strong>{planName(selection.plan)}</strong></p>}
+          <small id="requested-plan-help">Complete checkout after setup. Workspace access starts after payment is verified.</small>
           {selection.invalid && <p role="alert">Choose a valid workspace plan.</p>}
-          <Link to="/pricing">Compare workspace plans</Link>
         </section>
         <form className="public-form setup-form" onSubmit={submit} key={user?.id ?? 'registration'}>
           <fieldset disabled={busy || Boolean(createdId)} className="onboarding-fields">
@@ -186,10 +188,11 @@ export default function OnboardingPage({ registration = false }) {
           {message && <p className="auth-error" role="alert" aria-live="polite">{message}{message === 'Institution Workspace is currently in pilot. Contact Madaar to discuss access for your institution.' && <> <Link to="/contact?interest=institution-pilot">Request Pilot Access</Link></>}</p>}
           <Button type="submit" className="setup-submit" loading={busy}>{busy ? (user ? 'Opening your workspace…' : 'Creating your account…') : user ? createdId ? 'Open workspace' : 'Create workspace' : 'Create account'}</Button>
         </form>
-        {!user && <p className="setup-help">Already have an account? <Link to="/signin" state={setupReturn}>Sign In</Link></p>}
-        {user && <p className="setup-help"><Link to="/signin">Return to account access</Link></p>}
       </>}
-      <p className="setup-help"><Link to="/">Back to website</Link></p>
+      <footer className="onboarding-footer">
+        {!expired && (!user ? <p className="setup-help">Already have an account? <Link to="/signin" state={setupReturn}>Sign In</Link></p> : <p className="setup-help"><Link to="/signin">Return to account access</Link></p>)}
+        <p className="setup-help"><Link to="/">Back to website</Link></p>
+      </footer>
     </div></section>
   </div></PublicLocaleTree>
 }
