@@ -403,8 +403,9 @@ class AsyncGradingTests(acceptance_fixtures.AcceptanceFixtures, TestCase):
             self.assertEqual({option.option_id for option in options}, set(row.question.options.values_list("pk", flat=True)))
             self.assertEqual([option.order for option in options], list(range(1, len(options) + 1)))
             self.assertEqual(row.marks_available, Decimal("1.00"))
+        # PostgreSQL writes questions and options in one WITH ... INSERT statement.
         inserts = [item["sql"] for item in captured.captured_queries
-                   if item["sql"].lstrip().upper().startswith("INSERT") and "attempts_attemptquestionoption" in item["sql"].lower()]
+                   if 'insert into "attempts_attemptquestionoption"' in item["sql"].lower()]
         self.assertEqual(len(inserts), 1)
         option_reads = [item["sql"] for item in captured.captured_queries
                         if item["sql"].lstrip().upper().startswith("SELECT") and "questions_questionoption" in item["sql"].lower()]

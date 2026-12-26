@@ -53,6 +53,26 @@ class Attempt(models.Model):
         return f"{self.candidate} — {self.assessment} (attempt {self.attempt_number})"
 
 
+class PreparedPaper(models.Model):
+    """A question/option order computed before the exam opens.
+
+    This is not an attempt: it has no timer and no candidate endpoint reads it.
+    Tenant ownership is inherited from the assessment and candidate.
+    """
+
+    assessment = models.ForeignKey("assessments.Assessment", on_delete=models.CASCADE, related_name="prepared_papers")
+    candidate = models.ForeignKey("candidates.Candidate", on_delete=models.CASCADE, related_name="prepared_papers")
+    fingerprint = models.CharField(max_length=64)
+    # [[question_id, marks, [option_id, ...]], ...] in delivery order.
+    plan = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("assessment", "candidate"), name="unique_prepared_paper"),
+        ]
+
+
 class AttemptGradingJob(models.Model):
     """Durable work identity; tenant ownership is inherited from the Attempt."""
 

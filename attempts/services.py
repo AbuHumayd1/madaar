@@ -1,7 +1,10 @@
+import hashlib
+import json
 import secrets
 from collections import defaultdict, namedtuple
 from config.benchmark_observability import observe_service
 from datetime import timedelta
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
@@ -15,7 +18,7 @@ from audit.services import record_event
 from candidates.models import Candidate
 from institutions.models import Institution
 from questions.models import Question, QuestionOption
-from .models import Attempt, AttemptGradingJob, AttemptQuestion, AttemptQuestionOption
+from .models import Attempt, AttemptGradingJob, AttemptQuestion, AttemptQuestionOption, PreparedPaper
 from .access import ExamAccessContext, validate_quick_context, validate_quick_read_context
 from .locking import candidate_execution_lock, locked_get, shared_row
 from .tenancy import (
@@ -80,9 +83,8 @@ def _allocation_options(row):
     return list(row.question.options.all())
 
 
-def _validate_assessment_for_candidate(
-    assessment, candidate, now, *, check_window=True, question_rows=None,
-    eligible_group_ids=None, access_mode="portal",
+def _check_candidate_eligibility(
+    assessment, candidate, now, *, check_window=True, eligible_group_ids=None, access_mode="portal",
 ):
     if assessment.institution_id != candidate.institution_id or not assessment.institution.is_active:
         raise NotFound()
@@ -104,6 +106,13 @@ def _validate_assessment_for_candidate(
         if not portal_candidate_is_assigned(assessment, candidate, eligible_group_ids):
             raise PermissionDenied(AVAILABILITY_MESSAGES["not_eligible"], code="not_eligible")
 
+
+def _validate_assessment_for_candidate(
+    assessment, candidate, now, *, check_window=True, question_rows=None,
+    eligible_group_ids=None, access_mode="portal",
+):
+    _check_candidate_eligibility(assessment, candidate, now, check_window=check_window,
+                                 eligible_group_ids=eligible_group_ids, access_mode=access_mode)
     rows = question_rows
     if rows is None:
         # Snapshot creation needs identifiers, ordering, marks and validation
@@ -156,6 +165,94 @@ def _validate_assessment_for_candidate(
     return rows
 
 
+def _insert_snapshots(attempt_id, plan):
+    """Write one attempt's whole snapshot in a single statement.
+
+    Building hundreds of model instances was most of the CPU cost of a start.
+    These two models have no save hooks or signals.
+    """
+    quote = connection.ops.quote_name
+    questions = quote(AttemptQuestion._meta.db_table)
+    options = quote(AttemptQuestionOption._meta.db_table)
+    option_rows = [(question_id, option_id, position)
+                   for question_id, _, option_ids in plan
+                   for position, option_id in enumerate(option_ids, start=1)]
+    sql = f"""
+        WITH inserted AS (
+            INSERT INTO {questions}
+                (attempt_id, question_id, "order", marks_available, marked_for_review, created_at, updated_at)
+            SELECT %s, q.question_id, q.position, q.marks, FALSE, statement_timestamp(), statement_timestamp()
+            FROM unnest(%s::bigint[], %s::numeric[]) WITH ORDINALITY AS q(question_id, marks, position)
+            RETURNING id, question_id
+        )
+        INSERT INTO {options} (attempt_question_id, option_id, "order")
+        SELECT inserted.id, o.option_id, o.position
+        FROM unnest(%s::bigint[], %s::bigint[], %s::integer[]) AS o(question_id, option_id, position)
+        JOIN inserted USING (question_id)
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [
+            attempt_id, [row[0] for row in plan], [Decimal(row[1]) for row in plan],
+            [row[0] for row in option_rows], [row[1] for row in option_rows], [row[2] for row in option_rows],
+        ])
+
+
+def build_paper_plan(assessment, rows):
+    """Shuffle validated rows into the order one candidate will be given."""
+    order_rows = list(rows)
+    rng = secrets.SystemRandom()
+    if assessment.randomize_questions:
+        rng.shuffle(order_rows)
+    plan = []
+    for row in order_rows:
+        options = sorted(_allocation_options(row), key=lambda option: (option.order, option.pk))
+        if assessment.randomize_options:
+            rng.shuffle(options)
+        plan.append([row.question_id, str(row.marks), [option.pk for option in options]])
+    return plan
+
+
+def paper_fingerprint(assessment):
+    """Change whenever the delivered question set or its rules change."""
+    rows = assessment.assessment_questions.order_by("order", "id").values_list(
+        "question_id", "order", "marks", "question__status", "question__content_locked")
+    facts = [assessment.randomize_questions, assessment.randomize_options,
+             [[str(value) for value in row] for row in rows]]
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
+
+
+def usable_paper(assessment, candidate):
+    paper = PreparedPaper.objects.filter(assessment=assessment, candidate=candidate).first()
+    if paper is None or paper.fingerprint != paper_fingerprint(assessment):
+        return None
+    return paper
+
+
+def prepare_papers(assessment_id, *, now=None):
+    """Prepare missing or outdated papers for a quick-access exam. Repeatable."""
+    now = now or timezone.now()
+    with transaction.atomic():
+        assessment = Assessment.objects.select_for_update(of=("self",)).select_related("institution").get(pk=assessment_id)
+        if not assessment.uses_quick_delivery:
+            raise ValidationError({"assessment": "Only access-code exams can be prepared."})
+        fingerprint = paper_fingerprint(assessment)
+        current = set(assessment.prepared_papers.filter(fingerprint=fingerprint).values_list("candidate_id", flat=True))
+        candidates = [row.candidate for row in assessment.candidate_assignments.select_related("candidate").filter(
+            candidate__status=Candidate.Status.ACTIVE, candidate__institution_id=assessment.institution_id,
+        ).order_by("candidate_id") if row.candidate_id not in current]
+        if not candidates:
+            return 0
+        rows = _validate_assessment_for_candidate(
+            assessment, candidates[0], now, check_window=False, access_mode="quick")
+        assessment.prepared_papers.filter(candidate__in=candidates).delete()
+        PreparedPaper.objects.bulk_create([
+            PreparedPaper(assessment=assessment, candidate=candidate, fingerprint=fingerprint,
+                          plan=build_paper_plan(assessment, rows))
+            for candidate in candidates
+        ], batch_size=200)
+        return len(candidates)
+
+
 def start_attempt(user, assessment_id, *, institution_id=None, now=None):
     candidate = resolve_candidate(user, institution_id)
     try:
@@ -203,7 +300,15 @@ def start_access_attempt(context, *, now=None):
                     if not assessment.resume_allowed:
                         raise AttemptConflict("An active attempt already exists and resume is disabled.")
                     return active, False
-            rows = _validate_assessment_for_candidate(assessment, candidate, now, access_mode=context.access_mode)
+            paper = None
+            if context.access_mode == "quick":
+                paper = usable_paper(assessment, candidate)
+            if paper is None:
+                rows = _validate_assessment_for_candidate(assessment, candidate, now, access_mode=context.access_mode)
+            else:
+                # Question checks ran at preparation and the fingerprint still
+                # matches. Candidate and window checks are never reused.
+                _check_candidate_eligibility(assessment, candidate, now, access_mode="quick")
             if context.access_mode != "quick":
                 question_ids = [row.question_id for row in rows]
                 list(Question.objects.select_for_update().filter(pk__in=question_ids).order_by("pk").values_list("pk", flat=True))
@@ -223,34 +328,37 @@ def start_access_attempt(context, *, now=None):
                 started_at=now, expires_at=now + timedelta(minutes=assessment.duration_minutes), last_activity_at=now,
                 pass_mark_snapshot=assessment.pass_mark,
             )
-            order_rows = list(rows)
-            rng = secrets.SystemRandom()
-            if assessment.randomize_questions:
-                rng.shuffle(order_rows)
-            # These snapshot models have no custom save hooks. Bulk insert on
-            # backends that return generated PKs, retaining the portable fallback.
-            question_snapshots = [
-                AttemptQuestion(attempt_id=attempt.pk, question_id=row.question_id, order=position,
-                                marks_available=row.marks)
-                for position, row in enumerate(order_rows, start=1)
-            ]
-            from django.db import connections
-            if connections[attempt._state.db].features.can_return_rows_from_bulk_insert:
-                AttemptQuestion.objects.bulk_create(question_snapshots)
+            # A prepared order is for the first attempt only, so a retake is
+            # shuffled afresh.
+            if paper is not None and history["used"] == 0:
+                plan = paper.plan
             else:
-                for snapshot in question_snapshots:
-                    snapshot.save(force_insert=True)
-            option_snapshots = []
-            for attempt_question, assessment_question in zip(question_snapshots, order_rows):
-                options = sorted(_allocation_options(assessment_question), key=lambda option: (option.order, option.pk))
-                if assessment.randomize_options:
-                    rng.shuffle(options)
-                option_snapshots.extend([
-                    AttemptQuestionOption(attempt_question_id=attempt_question.pk, option_id=option.pk, order=position)
-                    for position, option in enumerate(options, start=1)
-                ])
-            AttemptQuestionOption.objects.bulk_create(option_snapshots)
-            attempt._created_question_count = len(question_snapshots)
+                if paper is not None:
+                    rows = _validate_assessment_for_candidate(assessment, candidate, now, access_mode=context.access_mode)
+                plan = build_paper_plan(assessment, rows)
+            if connection.vendor == "postgresql":
+                _insert_snapshots(attempt.pk, plan)
+            else:
+                # These snapshot models have no custom save hooks. Bulk insert on
+                # backends that return generated PKs, retaining the portable fallback.
+                question_snapshots = [
+                    AttemptQuestion(attempt_id=attempt.pk, question_id=question_id, order=position,
+                                    marks_available=Decimal(marks))
+                    for position, (question_id, marks, _) in enumerate(plan, start=1)
+                ]
+                from django.db import connections
+                if connections[attempt._state.db].features.can_return_rows_from_bulk_insert:
+                    AttemptQuestion.objects.bulk_create(question_snapshots)
+                else:
+                    for snapshot in question_snapshots:
+                        snapshot.save(force_insert=True)
+                option_snapshots = [
+                    AttemptQuestionOption(attempt_question_id=attempt_question.pk, option_id=option_id, order=position)
+                    for attempt_question, (_, _, option_ids) in zip(question_snapshots, plan)
+                    for position, option_id in enumerate(option_ids, start=1)
+                ]
+                AttemptQuestionOption.objects.bulk_create(option_snapshots)
+            attempt._created_question_count = len(plan)
             record_event(institution=assessment.institution, actor=user, event_type=AuditEvent.Type.ATTEMPT_STARTED, resource=attempt,
                          metadata={"assessment_id": assessment.pk})
             return attempt, True

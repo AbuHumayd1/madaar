@@ -13,7 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework.test import APIClient
 
-from attempts.models import Attempt, AttemptGradingJob, AttemptQuestion
+from attempts.models import Attempt, AttemptGradingJob
 from attempts.grading_jobs import process_grading_job
 from attempts.services import CompletionReason, finalize_attempt, lock_access_attempt, start_access_attempt
 from attempts import tests as attempt_tests
@@ -106,14 +106,14 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assertEqual(self.while_paused(holder, other), self.candidates[1].pk)
 
     def test_different_candidate_start_progresses_while_first_copies_questions(self):
-        original = AttemptQuestion.objects.bulk_create
+        from attempts.services import _insert_snapshots as original
 
         def holder(pause):
-            def create(rows, **kwargs):
-                if rows and rows[0].attempt.candidate_id == self.candidates[0].pk:
+            def create(attempt_id, plan):
+                if Attempt.objects.get(pk=attempt_id).candidate_id == self.candidates[0].pk:
                     pause()
-                return original(rows, **kwargs)
-            with patch("attempts.services.AttemptQuestion.objects.bulk_create", side_effect=create):
+                return original(attempt_id, plan)
+            with patch("attempts.services._insert_snapshots", side_effect=create):
                 self.start(0)
 
         second, created = self.while_paused(holder, lambda: self.start(1))
@@ -381,13 +381,13 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assert_lifecycle_writer_first_rejects_start(archive, "not_open")
 
     def test_revision_and_option_content_remain_immutable_during_snapshot_copy(self):
-        original = AttemptQuestion.objects.bulk_create
+        from attempts.services import _insert_snapshots as original
 
         def holder(pause):
-            def create(rows, **kwargs):
+            def create(attempt_id, plan):
                 pause()
-                return original(rows, **kwargs)
-            with patch("attempts.services.AttemptQuestion.objects.bulk_create", side_effect=create):
+                return original(attempt_id, plan)
+            with patch("attempts.services._insert_snapshots", side_effect=create):
                 self.start(0)
 
         def immutable_writer():
