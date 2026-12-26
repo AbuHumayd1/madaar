@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Prefetch, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -202,7 +202,9 @@ class AttemptQuestionDetailView(CandidateAttemptAccessMixin, APIView):
     def get(self, request, attempt_id, question_id):
         def prepare(attempt):
             row = get_object_or_404(
-                AttemptQuestion.objects.select_related("question").prefetch_related("ordered_options__option"),
+                AttemptQuestion.objects.select_related("question").prefetch_related(
+                    Prefetch("ordered_options", queryset=AttemptQuestionOption.objects.select_related("option")),
+                ),
                 attempt=attempt, question_id=question_id,
             )
             return CandidateExamQuestionSerializer(row).data
