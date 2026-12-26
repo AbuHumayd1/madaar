@@ -1,3 +1,4 @@
+import math
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
@@ -110,6 +111,10 @@ def session_summary(context):
     elif available:
         state = "attempt_limit_reached" if used >= assessment.attempt_limit else "available"
         reason = "attempt_limit_reached" if used >= assessment.attempt_limit else None
+    # A duration, not a clock time, so a wrong device clock cannot move it.
+    opens_in = None
+    if state == "upcoming":
+        opens_in = max(1, math.ceil((assessment.start_at - now).total_seconds()))
     return {
         "candidate": {"candidate_id": candidate.candidate_id, "first_name": candidate.first_name, "last_name": candidate.last_name},
         "assessment": {"id": assessment.pk, "title": assessment.title, "description": assessment.description,
@@ -120,6 +125,7 @@ def session_summary(context):
         "availability": {"state": state, "attempts_remaining": max(assessment.attempt_limit - used, 0),
                          "reason": reason, "message": AVAILABILITY_MESSAGES.get(reason),
                          "can_start": available and not active and used < assessment.attempt_limit,
+                         "opens_in_seconds": opens_in,
                          "can_resume": bool(active and assessment.resume_allowed),
                          "active_attempt_id": active.pk if active else None},
     }

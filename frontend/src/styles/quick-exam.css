@@ -105,3 +105,6 @@
   .quick-exam-header__actions { justify-content: space-between; }
   .quick-client-notice__actions > .button { width: 100%; }
 }
+
+.quick-exam-waiting { text-align: center; margin-block: 1.5rem; }
+.quick-exam-waiting__clock { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 0.25rem 0; }

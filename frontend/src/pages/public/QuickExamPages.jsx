@@ -9,6 +9,7 @@ import { PublicLanguageSwitcher, PublicLocaleProvider, PublicLocaleTree, usePubl
 import { apiFetch } from '../../services/api.js'
 import { clearQuickAttempt, createExamAdapter, endQuickAccess, endQuickAccessBeforeStart, getQuickAttemptPath, loadQuickAccess, rememberQuickAttempt, startQuickAccess, verifyQuickAccess } from '../../services/examAdapters.js'
 import { quickExamTranslate } from '../../utils/quickExamLocale.js'
+import { createWaitingRoom, formatCountdown } from '../../utils/quickWaitingRoom.js'
 import { createQuickTabOwner } from '../../utils/quickTabOwnership.js'
 import '../../styles/quick-exam.css'
 import ImmediateScore from '../../components/student/ImmediateScore.jsx'
@@ -33,7 +34,11 @@ function AccessProvider({ children }) {
     finally { setLoading(false) }
   }, [])
   useEffect(() => { refresh() }, [refresh])
-  return <AccessContext.Provider value={{ session, loading, error, refresh }}>{children}</AccessContext.Provider>
+  // Refresh without the loading screen. A failed request keeps what is shown.
+  const sync = useCallback(async () => {
+    try { setSession(await loadQuickAccess(apiFetch)); return true } catch { return false }
+  }, [])
+  return <AccessContext.Provider value={{ session, loading, error, refresh, sync }}>{children}</AccessContext.Provider>
 }
 
 let quickClient = null
@@ -143,13 +148,18 @@ const availabilityReasons = {
   not_ready: 'Exam is not ready for candidates.', attempt_limit_reached: 'No attempts remaining.',
   resume_disabled: 'This exam cannot be resumed.',
 }
-export function QuickInstructionsView({ session, t = text => text, locale = 'en', busy, error, onStart }) {
+export function QuickInstructionsView({ session, t = text => text, locale = 'en', busy, error, onStart, opensIn }) {
   const { candidate, assessment, availability } = session
   const date = value => value ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: assessment.timezone || undefined }).format(new Date(value)) : null
   const facts = [['Candidate', [candidate.first_name, candidate.last_name].filter(Boolean).join(' ') || candidate.candidate_id], ['Candidate ID', candidate.candidate_id], ['Duration', t(`${assessment.duration_minutes} min`)], ['Questions', assessment.question_count], ['Attempts remaining', availability.attempts_remaining], ['Starts', date(assessment.start_at)], ['Ends', date(assessment.end_at)]]
   const resumable = availability.state === 'in_progress'
   return <section className="quick-exam-briefing" aria-labelledby="quick-briefing-title">
     <div className="quick-exam-briefing__heading"><p className="quick-exam-briefing__eyebrow">{t('Examination briefing')}</p><h1 id="quick-briefing-title" dir="auto">{assessment.title}</h1><p className="quick-exam-briefing__status" role="status">{t(availabilityReasons[availability.reason] || (resumable && !availability.can_resume ? 'This exam cannot be resumed.' : availabilityLabels[availability.state] || 'Examination unavailable'))}</p></div>
+    {availability.state === 'upcoming' && opensIn !== undefined && opensIn !== null && <div className="quick-exam-waiting">
+      <p className="quick-exam-waiting__label">{t(opensIn > 0 ? 'Exam opens in' : 'Opening the exam...')}</p>
+      {opensIn > 0 && <p className="quick-exam-waiting__clock" role="timer"><bdi dir="ltr">{formatCountdown(opensIn)}</bdi></p>}
+      <p>{t('Keep this page open. The Start button appears when the exam opens.')}</p>
+    </div>}
     <div className="quick-exam-briefing__grid">
       <article className="quick-exam-briefing__guidance"><h2>{t('Examination instructions')}</h2>{assessment.description && <p className="quick-exam-briefing__description" dir="auto">{assessment.description}</p>}
         <ul><li>{t('Read each question carefully. Answers save automatically.')}</li><li>{t('Stay on the examination page. Leaving is recorded and repeated interruptions may submit your attempt.')}</li></ul>
@@ -162,9 +172,19 @@ export function QuickInstructionsView({ session, t = text => text, locale = 'en'
 }
 
 function Instructions() {
-  const { session, refresh } = useContext(AccessContext); const t = useCopy(); const { locale } = usePublicLocale(); const navigate = useNavigate()
+  const { session, refresh, sync } = useContext(AccessContext); const t = useCopy(); const { locale } = usePublicLocale(); const navigate = useNavigate()
   const { owner, phase, setPhase } = useQuickClient()
   const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  const [opensIn, setOpensIn] = useState(null)
+  useEffect(() => {
+    const seconds = session.availability.opens_in_seconds
+    if (session.availability.state !== 'upcoming' || !seconds) return undefined
+    const room = createWaitingRoom({ seconds, sync, onTick: setOpensIn })
+    // A sleeping device can stall the countdown, so ask again on return.
+    const visible = () => { if (document.visibilityState === 'visible') room.check() }
+    document.addEventListener('visibilitychange', visible)
+    return () => { document.removeEventListener('visibilitychange', visible); room.dispose() }
+  }, [session, sync])
   async function start(takeover = false) {
     if (busy || !owner) return
     setBusy(true); setError('')
@@ -182,7 +202,7 @@ function Instructions() {
     } finally { setBusy(false) }
   }
   if (['blocked', 'inactive', 'expired'].includes(phase)) return <QuickClientNotice t={t} expiredAccess={phase === 'expired'} inactive={phase === 'inactive'} onTakeover={() => start(true)} busy={busy} />
-  return <QuickInstructionsView session={session} t={t} locale={locale} busy={busy || !owner} error={error} onStart={() => start()} />
+  return <QuickInstructionsView session={session} t={t} locale={locale} busy={busy || !owner} error={error} onStart={() => start()} opensIn={opensIn} />
 }
 export function QuickInstructionsPage() { return <AccessGate><Instructions /></AccessGate> }
 

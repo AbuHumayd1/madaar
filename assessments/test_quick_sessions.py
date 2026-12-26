@@ -439,6 +439,16 @@ class QuickSessionTests(TestCase):
         self.assertEqual(session.expires_at, original_expiry)
         self.assertNotIn(COOKIE_NAME, self.client.get(self.base + "session/").cookies)
 
+    def test_upcoming_session_reports_seconds_until_opening_only_before_the_window(self):
+        self.login_quick()
+        self.assertIsNone(self.client.get(self.base + "session/").data["availability"]["opens_in_seconds"])
+        Assessment.objects.filter(pk=self.quick_assessment.pk).update(status="draft")
+        Assessment.objects.filter(pk=self.quick_assessment.pk).update(start_at=timezone.now() + timedelta(minutes=10))
+        Assessment.objects.filter(pk=self.quick_assessment.pk).update(status="approved")
+        availability = self.client.get(self.base + "session/").data["availability"]
+        self.assertEqual(availability["state"], "upcoming")
+        self.assertTrue(590 <= availability["opens_in_seconds"] <= 600)
+
     def test_authenticated_availability_upcoming_ended_draft_and_limit(self):
         self.login_quick()
         for fields, state in (({"start_at": timezone.now() + timedelta(hours=1)}, "upcoming"),
