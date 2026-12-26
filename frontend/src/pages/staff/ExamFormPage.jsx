@@ -31,7 +31,7 @@ export function ExamFields({ values, options, t, onChange, disabled, subjectLock
 export function DeliveryChoice({ t, onChoose }) {
   return <section className="exam-panel"><h2>{t('How will candidates enter this exam?')}</h2>
     <div className="exam-actions"><Button onClick={() => onChoose('quick_exam')}>{t('Quick Exam')}</Button><Button variant="outline" onClick={() => onChoose('account_login')}>{t('Through their account')}</Button></div>
-    <p>{t('Candidates use Exam Code + Candidate ID + PIN.')}</p><p>{t('Quick Exam candidates do not need platform accounts.')}</p>
+    <p>{t('Choose PIN-protected or PIN-free entry in Access.')}</p><p>{t('Quick Exam candidates do not need platform accounts.')}</p>
     <p>{t('Candidates sign in using their platform account.')}</p><p>{t('Delivery method is fixed when the exam is created.')}</p>
   </section>
 }

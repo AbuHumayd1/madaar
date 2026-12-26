@@ -24,6 +24,7 @@ class QuickExamConfiguration(models.Model):
     assessment = models.OneToOneField("assessments.Assessment", on_delete=models.CASCADE, related_name="quick_configuration")
     exam_code = models.CharField(max_length=32, unique=True)
     enabled = models.BooleanField(default=False)
+    require_pin = models.BooleanField(default=True)
     session_version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -43,6 +44,10 @@ class QuickExamConfiguration(models.Model):
             original = type(self).objects.filter(pk=self.pk).first()
             if original and original.assessment_id != self.assessment_id:
                 raise ValidationError({"assessment": "Quick Exam configuration cannot be reassigned."})
+            if original and original.require_pin != self.require_pin and (
+                self.credentials.exists() or self.assessment.attempts.exists()
+            ):
+                raise ValidationError({"require_pin": "Access mode cannot change after credentials or attempts exist."})
 
     def save(self, *args, **kwargs):
         self.exam_code = normalize_exam_code(self.exam_code)

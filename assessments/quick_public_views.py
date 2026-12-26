@@ -30,7 +30,7 @@ from .quick_throttles import QuickSessionThrottle, QuickVerifyIdentifierThrottle
 class VerificationSerializer(StrictInputSerializer):
     exam_code = serializers.CharField(max_length=32)
     candidate_id = serializers.CharField(max_length=64)
-    pin = serializers.CharField(max_length=128, trim_whitespace=False, write_only=True)
+    pin = serializers.CharField(max_length=128, trim_whitespace=False, write_only=True, required=False)
 
 
 @method_decorator(csrf_protect, name="dispatch")

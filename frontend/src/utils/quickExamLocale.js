@@ -35,6 +35,7 @@ export const quickExamAr = {
   'Enter the examination details provided by your institution or examination organiser.': 'أدخل بيانات الاختبار التي زودتك بها مؤسستك أو الجهة المنظمة للاختبار.',
   'You will review the examination details and instructions before your timer begins.': 'ستراجع تفاصيل الاختبار وتعليماته قبل بدء المؤقت.',
   'Take an Exam': 'أداء اختبار', 'Exam Code': 'رمز الاختبار', 'Candidate ID': 'معرّف المرشح', 'Access PIN': 'رمز الدخول',
+  'Use access PIN': 'استخدام رمز الدخول', 'Use exam code and candidate ID only': 'استخدام رمز الاختبار ومعرّف المرشح فقط',
   'Verify access': 'التحقق من الدخول', 'Show PIN': 'إظهار الرمز', 'Hide PIN': 'إخفاء الرمز',
   'Enter the details provided by your institution.': 'أدخل البيانات التي زودتك بها مؤسستك.',
   'Back to website': 'العودة إلى الموقع', 'Examination instructions': 'تعليمات الاختبار',

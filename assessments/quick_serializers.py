@@ -16,6 +16,7 @@ class StrictInputSerializer(serializers.Serializer):
 class ConfigurationWriteSerializer(StrictInputSerializer):
     exam_code = serializers.CharField(required=False, max_length=32)
     enabled = serializers.BooleanField(required=False)
+    require_pin = serializers.BooleanField(required=False)
 
     def validate_exam_code(self, value):
         try:
@@ -40,7 +41,7 @@ class CredentialBatchSerializer(StrictInputSerializer):
 class ConfigurationReadSerializer(serializers.ModelSerializer):
     class Meta:
         model = QuickExamConfiguration
-        fields = ("id", "assessment", "exam_code", "enabled", "session_version", "created_at", "updated_at")
+        fields = ("id", "assessment", "exam_code", "enabled", "require_pin", "session_version", "created_at", "updated_at")
         read_only_fields = fields
 
 

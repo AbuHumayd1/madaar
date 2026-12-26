@@ -1,5 +1,22 @@
 # Quick Exam backend access (Phase 2B Slice 2)
 
+## Entry method
+
+Existing and new exams default to PIN-required access. In the authorized
+exam Access configuration, before credentials are issued or attempts exist,
+an administrator can explicitly set `require_pin: false` for supervised,
+low-stakes examinations. Such exams accept the exam code and candidate ID
+with the PIN field omitted. Candidate credentials must still be issued,
+active, unrevoked, unexpired and tenant-scoped. All other session, CSRF,
+throttling, eligibility and attempt checks remain in force.
+
+PIN-free access does not prove the candidate's identity: anyone who knows
+a valid code and candidate ID can enter or replace the session. Do not use
+this mode for high-stakes or unsupervised exams. The setting is locked once
+credentials or attempt history exist. PIN-free credential sheets omit PINs;
+PIN-required exams retain the existing secure PIN workflow.
+
+
 Quick Exam is an access layer over the existing Attempt Engine. It creates no
 User or institution membership and never logs a User into Django. The public UI
 and Quick result retrieval remain deferred. Slice 1's migration is unchanged.
@@ -8,7 +25,7 @@ and Quick result retrieval remain deferred. Slice 1's migration is unchanged.
 
 1. Obtain a CSRF token with `GET /api/v1/auth/csrf/` using same-origin cookies.
 2. Send `POST /api/v1/quick-exam/verify/` with `exam_code`, `candidate_id`, and
-   `pin` in JSON, and the token in `X-CSRFToken`. Exam codes use Slice 1's ASCII
+   `pin` (required for secure mode) in JSON, and the token in `X-CSRFToken`. Exam codes use Slice 1's ASCII
    uppercase normalization. Candidate IDs are trimmed like the existing DRF
    Candidate input; no new case conversion or identity rule is applied.
 3. Success returns only `{"verified": true}` and sets `quick_exam_session`.
