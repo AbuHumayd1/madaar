@@ -38,7 +38,7 @@ def main():
                 path = Path(f"/proc/pressure/{kind}")
                 if path.exists():
                     pressure[kind] = path.read_text().splitlines()
-            socket = subprocess.run(["ss", "-lnt", "( sport = :8765 or sport = :8766 or sport = :8767 or sport = :8768 )"], capture_output=True,
+            socket = subprocess.run(["ss", "-lnt", "( sport = :8765 or sport = :8766 or sport = :8767 )"], capture_output=True,
                                     text=True, check=False, timeout=2).stdout.splitlines()[1:]
             with conn.cursor() as cursor:
                 cursor.execute("""

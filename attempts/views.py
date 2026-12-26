@@ -120,9 +120,7 @@ class CandidateAttemptAccessMixin:
         if context and context.access_mode == "quick":
             attempt = read_access_attempt(context, attempt_id)
             data = prepare(attempt)
-            fresh, owned = recheck_access_attempt(context, attempt_id)
-            if question_id is not None and not owned.attempt_questions.filter(question_id=question_id).exists():
-                raise NotFound()
+            fresh = recheck_access_attempt(context, attempt_id, question_id=question_id)
             # Recheck live score visibility as well as session authorization.
             if isinstance(data, dict) and "immediate_score" in data and not fresh.assessment.show_score_immediately:
                 data["immediate_score"] = None
@@ -202,8 +200,13 @@ class AttemptQuestionDetailView(CandidateAttemptAccessMixin, APIView):
     def get(self, request, attempt_id, question_id):
         def prepare(attempt):
             row = get_object_or_404(
-                AttemptQuestion.objects.select_related("question").prefetch_related(
-                    Prefetch("ordered_options", queryset=AttemptQuestionOption.objects.select_related("option")),
+                AttemptQuestion.objects.select_related("question").only(
+                    "id", "attempt_id", "question_id", "order", "marked_for_review",
+                    "question__text", "question__question_type", "question__institution_id",
+                ).prefetch_related(
+                    Prefetch("ordered_options", queryset=AttemptQuestionOption.objects.select_related("option").only(
+                        "attempt_question_id", "option_id", "order", "option__text",
+                    )),
                 ),
                 attempt=attempt, question_id=question_id,
             )

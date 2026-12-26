@@ -818,6 +818,25 @@ class QuickSessionTests(TestCase):
             with self.assertRaises(AuthenticationFailed):
                 operation(context, attempt.pk)
 
+    def test_final_read_recheck_uses_one_select_and_rejects_missing_scope(self):
+        from attempts.services import recheck_access_attempt
+        from assessments.quick_sessions import resolve_session
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from rest_framework.exceptions import NotFound
+        attempt = self.begin()
+        context = resolve_session(token=self.client.cookies[COOKIE_NAME].value)
+        with CaptureQueriesContext(connection) as captured:
+            fresh = recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk)
+        selects = [row["sql"] for row in captured.captured_queries if row["sql"].lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 1)
+        self.assertEqual(fresh.candidate.pk, self.quick_candidate.pk)
+        self.assertEqual(fresh.assessment.pk, self.quick_assessment.pk)
+        with self.assertRaises(NotFound):
+            recheck_access_attempt(context, attempt.pk + 1000000)
+        with self.assertRaises(NotFound):
+            recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk + 1000000)
+
     def test_cap5_final_recheck_discards_each_runner_payload_after_logout(self):
         from attempts.services import recheck_access_attempt
         from .quick_sessions import logout_session

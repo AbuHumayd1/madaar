@@ -407,6 +407,12 @@ def lock_access_attempt(context, attempt_id):
         filters["assessment__candidate_access__in"] = (Assessment.CandidateAccess.ASSIGNED_GROUP, Assessment.CandidateAccess.SPECIFIC_CANDIDATES)
         filters["assessment__quick_configuration__isnull"] = True
     try:
+        if context.access_mode == "quick":
+            # Lifecycle locks above already resolved the live graph. Avoid
+            # hydrating the identical assessment/candidate/institution again.
+            attempt = locked_get(Attempt.objects.all(), **filters)
+            attempt.assessment, attempt.candidate, attempt.institution = context.assessment, context.candidate, context.institution
+            return attempt
         return locked_get(Attempt.objects.select_related("assessment", "candidate", "institution"), **filters)
     except Attempt.DoesNotExist:
         raise NotFound()
@@ -447,13 +453,14 @@ def read_access_attempt(context, attempt_id):
     return attempt
 
 
-def recheck_access_attempt(context, attempt_id):
-    """Authorization linearizes here, after eager response preparation."""
-    context = validate_quick_read_context(context)
-    attempt = _quick_owned_attempt(context, attempt_id)
-    # resolve_session preserves the existing delivery-mode eligibility policy;
-    # attempt snapshots retain resume-before-window/workflow semantics.
-    return context, attempt
+def recheck_access_attempt(context, attempt_id, *, question_id=None):
+    """Authorization linearizes here, after eager response preparation.
+
+    One statement rechecks the session, candidate eligibility, exact attempt
+    tenant/ownership and optional question membership. No request-time trust,
+    cross-request cache, or application-level lock is substituted.
+    """
+    return validate_quick_read_context(context, attempt_id=attempt_id, question_id=question_id)
 
 
 def mark_question_for_review(attempt, question, marked, now=None):

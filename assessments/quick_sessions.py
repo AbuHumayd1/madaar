@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 
@@ -16,7 +17,7 @@ from institutions.models import Institution
 from audit.models import AuditEvent
 from audit.services import record_event
 from candidates.models import Candidate
-from .models import Assessment, QuickExamConfiguration, QuickExamCredential, QuickExamSession
+from .models import Assessment, AssessmentCandidate, QuickExamConfiguration, QuickExamCredential, QuickExamSession
 from .quick_models import normalize_exam_code
 from .quick_services import _credential_valid
 
@@ -44,7 +45,7 @@ def _context(session):
 
 def _session_valid(session, now):
     return (session.revoked_at is None and now < session.expires_at
-            and _credential_valid(session.credential, now)
+            and _credential_valid(session.credential, now, assigned=getattr(session, "_assigned_candidate", None))
             and session.credential_version == session.credential.version
             and session.configuration_version == session.credential.configuration.session_version)
 
@@ -75,19 +76,23 @@ def _locked_credential(credential_id):
     return credential
 
 
-@transaction.atomic
 def resolve_session(*, token=None, session_id=None, lock=False):
-    return _resolve_session(token=token, session_id=session_id, lock=lock)
+    if lock:
+        with transaction.atomic():
+            return _resolve_session(token=token, session_id=session_id, lock=True)
+    # Non-locking authentication now obtains all eligibility evidence in one
+    # statement. No transaction round trip or cached authorization is needed.
+    return _resolve_session(token=token, session_id=session_id, lock=False)
 
 
-def resolve_committed_read_session(*, session_id):
+def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=None):
     """Internal read path: caller already owns the durable read boundary."""
     if not transaction.get_connection().in_atomic_block:
         raise transaction.TransactionManagementError("A committed read boundary is required.")
-    return _resolve_session(session_id=session_id, lock=False)
+    return _resolve_session(session_id=session_id, lock=False, attempt_id=attempt_id, question_id=question_id)
 
 
-def _resolve_session(*, token=None, session_id=None, lock=False):
+def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None):
     if token is not None:
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
             raise AuthenticationFailed(INVALID_SESSION)
@@ -106,9 +111,27 @@ def _resolve_session(*, token=None, session_id=None, lock=False):
             raise AuthenticationFailed(INVALID_SESSION)
         session.credential = credential
     else:
-        session = QuickExamSession.objects.select_related(
+        # Eligibility, session versions and optional final attempt/individual
+        # question ownership share the SAME committed database snapshot.
+        assigned = AssessmentCandidate.objects.filter(
+            assessment_id=OuterRef("credential__configuration__assessment_id"),
+            candidate_id=OuterRef("credential__candidate_id"),
+        )
+        queryset = QuickExamSession.objects.select_related(
             "credential__configuration__assessment__institution", "credential__candidate",
-        ).filter(**filters).first()
+        ).annotate(_assigned_candidate=Exists(assigned))
+        if attempt_id is not None:
+            from attempts.models import Attempt
+            owned = Attempt.objects.filter(
+                pk=attempt_id, candidate_id=OuterRef("credential__candidate_id"),
+                assessment_id=OuterRef("credential__configuration__assessment_id"),
+                institution_id=OuterRef("credential__configuration__assessment__institution_id"),
+                candidate__status=Candidate.Status.ACTIVE, institution__is_active=True,
+            )
+            queryset = queryset.annotate(_owned_attempt=Exists(owned))
+            if question_id is not None:
+                queryset = queryset.annotate(_owned_question=Exists(owned.filter(attempt_questions__question_id=question_id)))
+        session = queryset.filter(**filters).first()
     if not session or not _session_valid(session, timezone.now()):
         raise AuthenticationFailed(INVALID_SESSION)
     return _context(session)

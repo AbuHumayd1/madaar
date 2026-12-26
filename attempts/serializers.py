@@ -67,6 +67,21 @@ class CandidateExamQuestionSerializer(serializers.ModelSerializer):
         model = AttemptQuestion
         fields = ("id", "attempt_question_id", "order", "question", "options", "marked_for_review", "selected_options")
 
+    def to_representation(self, obj):
+        # The hot Quick/portal runner path has an explicit public allowlist.
+        # Avoid building/binding a nested DRF field graph for every retrieved
+        # question, while retaining identical field names, option order, media,
+        # saved selections and no correctness/marking fields.
+        return {
+            "id": obj.question_id,
+            "attempt_question_id": obj.pk,
+            "order": obj.order,
+            "question": self.get_question(obj),
+            "options": [{"id": row.option_id, "text": row.option.text} for row in obj.ordered_options.all()],
+            "marked_for_review": obj.marked_for_review,
+            "selected_options": self.get_selected_options(obj),
+        }
+
     def get_question(self, obj):
         # Explicit candidate allowlist: no answer key, explanation, marks, or authoring metadata.
         from questions.docx_views import media_representation
