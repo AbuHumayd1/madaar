@@ -73,7 +73,7 @@ jobs:
           start_routed_http
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" &
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" "$shared_server" &
           monitor=$!
           trap 'kill "$worker" "$monitor" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
@@ -206,7 +206,7 @@ jobs:
           start_routed_http
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" &
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" "$shared_server" &
           monitor=$!
           trap 'kill "$worker" "$monitor" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/

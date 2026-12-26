@@ -8,16 +8,20 @@ start_routed_http() {
     echo "Refusing routed HTTP outside disposable CI" >&2
     return 1
   fi
-  # Restore the measured 50-candidate passing profile. Separate pools retain
-  # lifecycle isolation without the CPU contention of eight total workers.
-  echo "CI CPU count: $(nproc); lifecycle=2 workers x 8 threads; interactive=2 workers x 8 threads"
+  # Keep four total workers/32 threads, but let two workers serve either
+  # route class. Each class retains a dedicated worker even during overlap.
+  # Compare against the previous fixed 2+2 split with untouched HTTP gates.
+  echo "CI CPU count: $(nproc); lifecycle=1 worker x 8 threads; interactive=1 worker x 8 threads; shared=2 workers x 8 threads"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8766 --workers 2 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8766 --workers 1 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   lifecycle_server=$!
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8767 --workers 2 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8767 --workers 1 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   interactive_server=$!
+  BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
+    --bind 127.0.0.1:8768 --workers 2 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+  shared_server=$!
   routed_dir=$(mktemp -d)
   cat >"$routed_dir/nginx.conf" <<'NGINX'
 worker_processes 1;
@@ -36,8 +40,18 @@ http {
     proxy_buffering off;
     proxy_read_timeout 60s;
     proxy_next_upstream off;
-    upstream lifecycle { server 127.0.0.1:8766;  }
-    upstream interactive { server 127.0.0.1:8767;  }
+    # Weighted active-connection routing reflects process capacity within
+    # each route class; shared workers accept both classes without retries.
+    upstream lifecycle {
+        least_conn;
+        server 127.0.0.1:8766;
+        server 127.0.0.1:8768 weight=2;
+    }
+    upstream interactive {
+        least_conn;
+        server 127.0.0.1:8767;
+        server 127.0.0.1:8768 weight=2;
+    }
     server {
         listen 127.0.0.1:8765;
         server_name 127.0.0.1;
@@ -50,12 +64,13 @@ http {
 NGINX
   nginx -p "$routed_dir/" -c "$routed_dir/nginx.conf" >/tmp/madaar-nginx.log 2>&1 &
   proxy_server=$!
-  # Wait for both upstreams, not merely the proxy listener.
+  # Wait for all upstreams, not merely the proxy listener.
   curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8766/healthz/
   curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8767/healthz/
+  curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8768/healthz/
 }
 stop_routed_http() {
-  kill "${proxy_server:-}" "${lifecycle_server:-}" "${interactive_server:-}" 2>/dev/null || true
+  kill "${proxy_server:-}" "${lifecycle_server:-}" "${interactive_server:-}" "${shared_server:-}" 2>/dev/null || true
   # Emit only aggregate error classes; raw proxy logs can contain request details.
   python -c 'from collections import Counter; from pathlib import Path; p=Path("/tmp/madaar-nginx.log"); print("CI proxy error classes:", dict(Counter(line.split(" while ", 1)[0].split("] ", 1)[-1].split(": ", 1)[-1].split(",", 1)[0] for line in p.read_text().splitlines() if "upstream" in line and " while " in line))) if p.exists() else None'
   rm -rf "${routed_dir:-/nonexistent}" /tmp/madaar-nginx.log
