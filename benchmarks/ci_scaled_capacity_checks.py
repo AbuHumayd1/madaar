@@ -37,6 +37,14 @@ class ScaleTests(unittest.TestCase):
         self.assertEqual(report["operations"]["attempt_start"]["stage_timings_ms"]["ci_entry_ms"], {"samples": 1, "p95_ms": 30.0})
         self.assertGreaterEqual(report["operations"]["attempt_start"]["p95_ms"], 100)
 
+    def test_cpu_demand_summary_includes_exact_aggregate(self):
+        import time
+        metrics = Metrics()
+        metrics.record("quick_verify", time.monotonic() - .15, 200, True, {"ci_thread_cpu_ms": 110.0})
+        metrics.record("quick_verify", time.monotonic() - .18, 200, True, {"ci_thread_cpu_ms": 150.0})
+        cpu = metrics.report()["operations"]["quick_verify"]["stage_timings_ms"]["ci_thread_cpu_ms"]
+        self.assertEqual(cpu, {"samples": 2, "p95_ms": 150.0, "min_ms": 110.0, "total_ms": 260.0, "mean_ms": 130.0})
+
     def test_phase_does_not_advance_after_failure(self):
         async def fail():
             raise GateError("synthetic")

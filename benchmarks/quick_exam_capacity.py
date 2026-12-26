@@ -401,6 +401,12 @@ class Metrics:
                     "p95_ms": percentile(timings, 0.95),
                     "max_ms": max(timings) if timings else None,
                 }
+                if field_name == "ci_thread_cpu_ms" and timings:
+                    total = math.fsum(timings)
+                    result[operation]["stage_timings_ms"][field_name].update(
+                        min_ms=round(min(timings), 3), total_ms=round(total, 3),
+                        mean_ms=round(total / len(timings), 3),
+                    )
             if operation in {"attempt_start", "attempt_submit"}:
                 result[operation]["raw_ms"] = [round(value, 3) for value in values]
         return result

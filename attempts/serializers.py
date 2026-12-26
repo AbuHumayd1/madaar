@@ -1,3 +1,5 @@
+from functools import lru_cache
+from django.db import connection
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
@@ -114,6 +116,24 @@ class CandidateNavigationSerializer(serializers.ModelSerializer):
         return AnswerSelection.objects.filter(answer__attempt=obj.attempt, answer__question_id=obj.question_id).exists()
 
 
+@lru_cache(maxsize=1)
+def _candidate_counts_sql():
+    quote = connection.ops.quote_name
+    question_table = quote(AttemptQuestion._meta.db_table)
+    answer_table = quote(Answer._meta.db_table)
+    selection_table = quote(AnswerSelection._meta.db_table)
+    return f"""
+        SELECT questions.total, answers.answered, questions.review
+        FROM (SELECT COUNT(*) AS total,
+                     COUNT(*) FILTER (WHERE marked_for_review) AS review
+              FROM {question_table} WHERE attempt_id = %s) questions
+        CROSS JOIN (SELECT COUNT(DISTINCT selection.answer_id) AS answered
+                    FROM {selection_table} selection
+                    JOIN {answer_table} answer ON answer.id = selection.answer_id
+                    WHERE answer.attempt_id = %s) answers
+    """
+
+
 class CandidateAttemptSerializer(serializers.ModelSerializer):
     grading_status = serializers.SerializerMethodField()
     immediate_score = serializers.SerializerMethodField()
@@ -158,6 +178,12 @@ class CandidateAttemptSerializer(serializers.ModelSerializer):
         cache = getattr(self, "_count_cache", None)
         if cache is None:
             cache = self._count_cache = {}
+        if obj.pk not in cache and connection.vendor == "postgresql":
+            # Same independent counts, one statement, no per-heartbeat ORM
+            # compiler work or cross-request cache.
+            with connection.cursor() as cursor:
+                cursor.execute(_candidate_counts_sql(), [obj.pk, obj.pk])
+                cache[obj.pk] = cursor.fetchone()
         if obj.pk not in cache:
             # Independent correlated aggregates preserve the precise prior
             # counts (including distinct answered IDs), without joining the

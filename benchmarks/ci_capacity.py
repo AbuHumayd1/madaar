@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import os
 import time
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 
 import django
@@ -36,6 +37,27 @@ QUESTIONS = 100
 def check(condition, label):
     if not condition:
         raise RuntimeError(label)
+
+
+@contextmanager
+def workload_window(cohort):
+    """Numeric HTTP-only interval shared with the role CPU sampler, not seed/reconcile."""
+    affinity = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        cpu_quota = float(quota) / float(period) if quota != "max" else None
+    except (OSError, ValueError, ZeroDivisionError):
+        cpu_quota = None
+    start, start_cpu = time.perf_counter_ns(), time.process_time_ns()
+    print(json.dumps({"http_window": "begin", "cohort": cohort, "monotonic_ns": start,
+                      "affinity_cpus": affinity, "quota_cores": cpu_quota}), flush=True)
+    try:
+        yield
+    finally:
+        end, end_cpu = time.perf_counter_ns(), time.process_time_ns()
+        print(json.dumps({"http_window": "end", "cohort": cohort, "monotonic_ns": end,
+                          "elapsed_seconds": round((end - start) / 1e9, 6),
+                          "generator_cpu_seconds": round((end_cpu - start_cpu) / 1e9, 6)}), flush=True)
 
 
 def reconcile(assessment, credentials, report):
@@ -142,7 +164,8 @@ def main():
             check(len(credentials) == cohort, "manifest cohort mismatch")
             # Accelerated workload, not a two-hour endurance simulation.
             profile = Profile("development", 0.5, 1.0, 10, 120, QUESTIONS, 60)
-            report = run_benchmark(TARGET, credentials, profile, seed=SEED, admission_interval=0.2, timeout=30)
+            with workload_window(cohort):
+                report = run_benchmark(TARGET, credentials, profile, seed=SEED, admission_interval=0.2, timeout=30)
             aggregate = {name: {k: row[k] for k in ("requests", "p50_ms", "p95_ms", "p99_ms", "unexpected_failures", "timeouts", "stage_timings_ms")}
                          for name, row in report["operations"].items()}
             print(json.dumps({"cohort": cohort, "scope": "loopback HTTP, accelerated", "operations": aggregate,

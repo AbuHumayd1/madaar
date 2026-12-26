@@ -1,3 +1,5 @@
+import json
+from functools import lru_cache
 from django.db import connection, transaction
 from django.db.models import Prefetch, Exists, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
@@ -10,7 +12,7 @@ from rest_framework.views import APIView
 
 from assessments.models import Assessment
 from institutions.models import Institution
-from questions.models import Question, QuestionMedia
+from questions.models import Question, QuestionMedia, QuestionOption
 from tenants.models import InstitutionMembership
 from .models import Answer, AnswerSelection, Attempt, AttemptQuestion, AttemptQuestionOption
 from .permissions import IsCandidateUser
@@ -194,40 +196,69 @@ class AttemptQuestionListView(CandidateAttemptAccessMixin, APIView):
         return self.read_response(request, attempt_id, prepare)
 
 
+@lru_cache(maxsize=1)
+def _candidate_question_sql():
+    """Static PostgreSQL candidate-safe projection; all identifiers are model metadata."""
+    quote = connection.ops.quote_name
+    table = lambda model: quote(model._meta.db_table)
+    return f"""
+        SELECT aq.id, aq.question_id, aq."order", aq.marked_for_review,
+               q.text, q.question_type, q.institution_id,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object('id', o.option_id, 'text', qo.text)
+                                    ORDER BY o."order", o.id)
+                   FROM {table(AttemptQuestionOption)} o
+                   JOIN {table(QuestionOption)} qo ON qo.id = o.option_id
+                   WHERE o.attempt_question_id = aq.id
+               ), '[]'::jsonb),
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object('id', m.id, 'alt_text', m.alt_text,
+                                  'caption', m.caption, 'order', m."order")
+                                  ORDER BY m."order", m.id)
+                   FROM {table(QuestionMedia)} m
+                   WHERE m.question_id = aq.question_id
+               ), '[]'::jsonb),
+               ARRAY(
+                   SELECT selection.option_id
+                   FROM {table(AnswerSelection)} selection
+                   JOIN {table(Answer)} answer ON answer.id = selection.answer_id
+                   WHERE answer.attempt_id = aq.attempt_id AND answer.question_id = aq.question_id
+                   ORDER BY selection.option_id
+               )
+        FROM {table(AttemptQuestion)} aq
+        JOIN {table(Question)} q ON q.id = aq.question_id
+        WHERE aq.attempt_id = %s AND aq.question_id = %s
+    """
+
+
 def _candidate_question_projection(attempt, question_id):
-    """One PostgreSQL snapshot, containing only candidate-visible question data."""
-    from django.contrib.postgres.expressions import ArraySubquery
-    from django.db.models.functions import JSONObject
-    options = AttemptQuestionOption.objects.filter(attempt_question_id=OuterRef("pk")).order_by("order", "id").values(
-        payload=JSONObject(id="option_id", text="option__text"),
-    )
-    media = QuestionMedia.objects.filter(question_id=OuterRef("question_id")).order_by("order", "id").values(
-        payload=JSONObject(id="pk", alt_text="alt_text", caption="caption", order="order"),
-    )
-    selected = AnswerSelection.objects.filter(
-        answer__attempt_id=OuterRef("attempt_id"), answer__question_id=OuterRef("question_id"),
-    ).order_by("option_id").values("option_id")
-    row = AttemptQuestion.objects.filter(attempt_id=attempt.pk, question_id=question_id).annotate(
-        candidate_options=ArraySubquery(options),
-        candidate_media=ArraySubquery(media),
-        candidate_selections=ArraySubquery(selected),
-    ).values("pk", "question_id", "order", "marked_for_review", "question__text",
-             "question__question_type", "question__institution_id", "candidate_options",
-             "candidate_media", "candidate_selections").first()
+    """One PostgreSQL snapshot, containing only candidate-visible question data.
+
+    The identical prior projection required compiling several correlated ORM
+    expressions on every GET. Reuse a static, parameterized statement; no
+    answer keys, private metadata, global cache, or authorization bypass.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(_candidate_question_sql(), [attempt.pk, question_id])
+        row = cursor.fetchone()
     if row is None:
         raise NotFound()
-    selector = f'?institution={row["question__institution_id"]}' if row["question__institution_id"] else ""
+    row_id, question, order, review, text, question_type, institution, options, media, selected = row
+    # Django's PostgreSQL adapter may return raw JSONB text; both paths
+    # decode only this explicit, server-declared candidate allowlist.
+    options = json.loads(options) if isinstance(options, str) else options
+    media = json.loads(media) if isinstance(media, str) else media
+    selector = f'?institution={institution}' if institution else ""
     return {
-        "id": row["question_id"], "attempt_question_id": row["pk"], "order": row["order"],
+        "id": question, "attempt_question_id": row_id, "order": order,
         "question": {
-            "id": row["question_id"], "text": row["question__text"],
-            "question_type": row["question__question_type"],
+            "id": question, "text": text, "question_type": question_type,
             "media": [{"id": str(m["id"]), "url": f'/api/v1/questions/media/{m["id"]}/{selector}',
                        "alt_text": m["alt_text"] or "Question illustration",
-                       "caption": m["caption"], "order": m["order"]} for m in row["candidate_media"]],
+                       "caption": m["caption"], "order": m["order"]} for m in media],
         },
-        "options": row["candidate_options"], "marked_for_review": row["marked_for_review"],
-        "selected_options": row["candidate_selections"],
+        "options": options, "marked_for_review": review,
+        "selected_options": selected,
     }
 
 

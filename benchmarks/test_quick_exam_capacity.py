@@ -1141,6 +1141,14 @@ class TransportDiagnosticTests(unittest.TestCase):
         report = h.evaluate(client.metrics, [h.Expected()], h.Profile.create("development"))
         self.assertEqual(report["primary_cohort_latency_ms"]["attempt_start"], [6000])
 
+    def test_cpu_stage_summary_records_measured_min_mean_and_total(self):
+        metrics = h.Metrics()
+        for cpu in (110.0, 150.0):
+            metrics.add(h.Sample("quick_verify", "VERIFY", 200, 180, "SUCCESS", 0, ci_thread_cpu_ms=cpu))
+        summary = metrics.aggregate()["quick_verify"]["stage_timings_ms"]["ci_thread_cpu_ms"]
+        self.assertEqual(summary, {"samples": 2, "p50_ms": 130.0, "p95_ms": 150.0, "max_ms": 150.0,
+                                   "min_ms": 110.0, "total_ms": 260.0, "mean_ms": 130.0})
+
     def test_http_error_is_not_reported_as_transport_failure(self):
         error = urllib.error.HTTPError("http://localhost/SECRET_URL", 500, "SECRET_REASON",
                                        {"SECRET_HEADER": "SECRET_COOKIE"}, io.BytesIO(b"SECRET_BODY"))

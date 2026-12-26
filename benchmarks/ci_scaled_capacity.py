@@ -94,6 +94,12 @@ class Metrics:
                 ordered = sorted(samples)
                 operations[op]["stage_timings_ms"][stage] = {
                     "samples": len(ordered), "p95_ms": round(ordered[math.ceil(len(ordered)*.95)-1], 3)}
+                if stage == "ci_thread_cpu_ms":
+                    total = math.fsum(ordered)
+                    operations[op]["stage_timings_ms"][stage].update(
+                        min_ms=round(ordered[0], 3), total_ms=round(total, 3),
+                        mean_ms=round(total / len(ordered), 3),
+                    )
         return {"requests": self.total, "operations": operations,
                 "launch_window_seconds": {op: round(max(values)-min(values), 3) for op, values in self.issued.items()},
                 "max_generator_event_loop_lag_ms": round(self.max_loop_lag_ms, 3)}
@@ -303,7 +309,9 @@ def main():
         manifest = Path(settings.BASE_DIR) / "benchmarks" / ".capacity" / f"quick_exam_{count}.json"
         try:
             credentials = read_manifest(manifest, count)
-            report = asyncio.run(exercise(credentials))
+            from benchmarks.ci_capacity import workload_window
+            with workload_window(count):
+                report = asyncio.run(exercise(credentials))
             assessment = Assessment.objects.get(quick_configuration__exam_code=credentials[0].exam_code)
             reconciliation = reconcile(assessment, credentials, report)
             print(json.dumps({"cohort": count, "db_reconciliation": reconciliation, "metrics": report["metrics"],
