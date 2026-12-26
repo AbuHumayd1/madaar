@@ -1,4 +1,6 @@
 export const onboardingAr = {
+  'Workspace plan': 'خطة مساحة العمل',
+  'Complete checkout after setup. Workspace access starts after payment is verified.': 'أكمل الدفع بعد الإعداد. يبدأ الوصول إلى مساحة العمل بعد التحقق من الدفع.',
   'Workspace plan request': 'طلب خطة مساحة العمل',
   'Requested workspace plan': 'خطة مساحة العمل المطلوبة',
   'Choose a plan later': 'اختيار الخطة لاحقًا',

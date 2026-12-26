@@ -95,3 +95,9 @@ test('onboarding Arabic copy covers key actions, generic categories and failure 
     assert.match(onboardingAr[text], /[\u0600-\u06ff]/)
   }
 })
+
+test('compact onboarding plan copy retains Arabic coverage and verified-payment guidance', () => {
+  for (const text of ['Workspace plan', 'Complete checkout after setup. Workspace access starts after payment is verified.']) {
+    assert.match(onboardingAr[text], /[\u0600-\u06ff]/)
+  }
+})
