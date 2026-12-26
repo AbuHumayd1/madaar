@@ -253,6 +253,41 @@ class AttemptQuestionDetailView(CandidateAttemptAccessMixin, APIView):
         return self.read_response(request, attempt_id, prepare, question_id=question_id)
 
 
+def _insert_first_answer(attempt, question_id, option_ids, now):
+    """Persist first answer, choices and activity under the existing attempt lock.
+
+    PostgreSQL executes the dependent writes atomically in one statement. No
+    conflict is ignored; a duplicate or any insert/update error rolls the
+    entire surrounding request back. Updates/clears keep the existing ORM path.
+    """
+    if not connection.in_atomic_block or not option_ids:
+        raise transaction.TransactionManagementError("A locked first-answer transaction is required.")
+    quote = connection.ops.quote_name
+    answer_table = quote(Answer._meta.db_table)
+    selection_table = quote(AnswerSelection._meta.db_table)
+    attempt_table = quote(Attempt._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
+            WITH saved_answer AS (
+                INSERT INTO {answer_table}
+                    (attempt_id, question_id, answered_at, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id
+            ), saved_choices AS (
+                INSERT INTO {selection_table} (answer_id, option_id, created_at)
+                SELECT saved_answer.id, choices.option_id, %s
+                FROM saved_answer CROSS JOIN unnest(%s::bigint[]) AS choices(option_id)
+                RETURNING answer_id
+            )
+            UPDATE {attempt_table}
+            SET last_activity_at = %s, updated_at = %s
+            WHERE id = %s AND EXISTS (SELECT 1 FROM saved_choices)
+        """, [attempt.pk, question_id, now, now, now, now, option_ids, now, now, attempt.pk])
+        if cursor.rowcount != 1:
+            raise RuntimeError("First-answer activity update did not affect one attempt.")
+    attempt.last_activity_at = attempt.updated_at = now
+
+
 class AttemptAnswerView(CandidateAttemptAccessMixin, APIView):
     permission_classes = (IsCandidateUser,)
 
@@ -294,6 +329,9 @@ class AttemptAnswerView(CandidateAttemptAccessMixin, APIView):
         if not set(option_ids).issubset(available):
             raise ValidationError({"selected_options": "Every selected option must belong to this question and attempt."})
         now = timezone.now()
+        if connection.vendor == "postgresql" and option_ids and answer_id is None:
+            _insert_first_answer(attempt, question_id, option_ids, now)
+            return Response({"question": question_id, "selected_options": option_ids, "answered": True})
         # Existing edits/clears still load the persisted row and use the
         # same model save/delete paths; first answers need no extra lookup.
         answer = Answer.objects.get(pk=answer_id, attempt=attempt, question_id=question_id) if answer_id else None

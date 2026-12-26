@@ -718,6 +718,51 @@ class CandidateAttemptAPITests(APITestCase):
         self.assertEqual(response.data["question"]["question_type"], Question.Type.MULTIPLE_CHOICE)
         self.assertTrue(all(not forbidden.intersection(option) for option in response.data["options"]))
 
+    def test_postgresql_first_answer_and_activity_are_one_atomic_write(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL dependent answer write")
+        attempt = self.begin()
+        selected = list(self.multi.options.order_by("pk").values_list("pk", flat=True)[:2])
+        before = attempt.last_activity_at
+        with CaptureQueriesContext(connection) as captured:
+            response = self.answer(attempt, self.multi, selected)
+        self.assertEqual(response.status_code, 200, response.data)
+        writes = [row["sql"] for row in captured if "WITH saved_answer AS" in row["sql"]]
+        self.assertEqual(len(writes), 1)
+        self.assertIn("saved_choices AS", writes[0])
+        answer = Answer.objects.get(attempt=attempt, question=self.multi)
+        self.assertEqual(list(answer.selections.order_by("option_id").values_list("option_id", flat=True)), selected)
+        attempt.refresh_from_db()
+        self.assertGreaterEqual(attempt.last_activity_at, before)
+        self.assertEqual(attempt.last_activity_at, answer.answered_at)
+        # A subsequent legitimate edit still uses the original replace path.
+        self.assertEqual(self.answer(attempt, self.multi, selected[1:]).status_code, 200)
+        self.assertEqual(list(answer.selections.values_list("option_id", flat=True)), selected[1:])
+        self.assertEqual(self.answer(attempt, self.multi, []).status_code, 200)
+        self.assertFalse(Answer.objects.filter(pk=answer.pk).exists())
+
+    def test_postgresql_first_answer_write_rolls_back_on_foreign_key_failure(self):
+        from django.db import connection, IntegrityError, transaction
+        from django.db.models import Max
+        from .views import _insert_first_answer
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL dependent answer write")
+        attempt = self.begin()
+        before = attempt.last_activity_at
+        absent_option = QuestionOption.objects.aggregate(max_id=Max("pk"))["max_id"] + 100
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                locked = Attempt.objects.select_for_update().get(pk=attempt.pk)
+                _insert_first_answer(locked, self.mcq.pk, [absent_option], timezone.now())
+                # Django's deferred PostgreSQL foreign keys are checked at the
+                # transaction boundary. Force that check inside this savepoint.
+                connection.check_constraints()
+        self.assertFalse(Answer.objects.filter(attempt=attempt, question=self.mcq).exists())
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.last_activity_at, before)
+
     def test_postgresql_question_projection_preserves_exact_candidate_contract(self):
         from django.db import connection
         from .serializers import CandidateExamQuestionSerializer

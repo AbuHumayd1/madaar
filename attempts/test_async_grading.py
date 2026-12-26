@@ -314,10 +314,10 @@ class AsyncGradingTests(acceptance_fixtures.AcceptanceFixtures, TestCase):
         self.assertFalse(Result.objects.filter(attempt=attempt).exists())
         self.assertEqual(Attempt.objects.get(pk=attempt.pk).status, Attempt.Status.SUBMITTED)
 
-    def test_summary_counts_use_two_queries_and_reconcile(self):
+    def test_summary_counts_use_one_query_and_reconcile(self):
         attempt, _ = self.start_quick()
         request = SimpleNamespace(auth=None)
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(1):
             data = CandidateAttemptSerializer(attempt, context={"request": request}).data
         self.assertEqual(data["total_questions"], 3)
         self.assertEqual(data["answered_count"], 0)

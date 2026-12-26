@@ -62,7 +62,16 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s benchmarks -p test_quick_exam_capacity.py
-      - run: python manage.py test attempts.test_candidate_execution_lock attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts attempts.tests.CandidateAttemptAPITests.test_navigation_projection_preserves_order_review_and_cleared_answers --noinput
+      - run: >-
+          python manage.py test
+          attempts.test_candidate_execution_lock
+          attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts
+          attempts.tests.CandidateAttemptAPITests.test_navigation_projection_preserves_order_review_and_cleared_answers
+          attempts.tests.CandidateAttemptAPITests.test_postgresql_first_answer_and_activity_are_one_atomic_write
+          attempts.tests.CandidateAttemptAPITests.test_postgresql_first_answer_write_rolls_back_on_foreign_key_failure
+          attempts.tests.CandidateAttemptAPITests.test_postgresql_question_projection_preserves_exact_candidate_contract
+          attempts.test_async_grading.AsyncGradingTests.test_summary_counts_use_one_query_and_reconcile
+          --noinput
       - run: python manage.py migrate --noinput
       - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
       - name: Benchmark synthetic 100-question exams over loopback
