@@ -60,16 +60,20 @@ def read_manifest(path, count):
 class Metrics:
     def __init__(self):
         self.samples = defaultdict(lambda: array("d"))
+        self.stages = defaultdict(lambda: defaultdict(lambda: array("d")))
         self.statuses = defaultdict(Counter)
         self.failures = Counter()
         self.issued = defaultdict(lambda: array("d"))
         self.total = 0
         self.max_loop_lag_ms = 0.0
 
-    def record(self, op, start, status, ok):
+    def record(self, op, start, status, ok, stages=None):
         self.total += 1
         require(self.total <= MAX_SAMPLES, "metric_limit")
         self.samples[op].append((time.monotonic() - start) * 1000)
+        for stage, value in (stages or {}).items():
+            if math.isfinite(value) and value >= 0:
+                self.stages[op][stage].append(value)
         self.statuses[op][str(status)] += 1
         if not ok:
             self.failures[op] += 1
@@ -85,6 +89,11 @@ class Metrics:
             operations[op] = {"requests": len(values), "p50_ms": pct(.5), "p95_ms": pct(.95),
                               "p99_ms": pct(.99), "max_ms": round(values[-1], 3),
                               "statuses": dict(self.statuses[op]), "failures": self.failures[op]}
+            operations[op]["stage_timings_ms"] = {}
+            for stage, samples in self.stages[op].items():
+                ordered = sorted(samples)
+                operations[op]["stage_timings_ms"][stage] = {
+                    "samples": len(ordered), "p95_ms": round(ordered[math.ceil(len(ordered)*.95)-1], 3)}
         return {"requests": self.total, "operations": operations,
                 "launch_window_seconds": {op: round(max(values)-min(values), 3) for op, values in self.issued.items()},
                 "max_generator_event_loop_lag_ms": round(self.max_loop_lag_ms, 3)}
@@ -109,10 +118,24 @@ class VirtualCandidate:
         if method != "GET":
             require(bool(self.csrf), "missing_csrf")
             headers["X-CSRFToken"] = self.csrf
+        headers["X-Madaar-CI-Sent-Ns"] = str(time.perf_counter_ns())
         start, status, ok = time.monotonic(), 0, False
+        stages = {}
         try:
             async with self.session.request(method, API + path, json=body, headers=headers, allow_redirects=False) as response:
                 status = response.status
+                stages["open_or_headers_ms"] = (time.monotonic() - start) * 1000
+                for stage, header in (("ci_entry_ms", "X-Madaar-CI-Entry-Ms"),
+                                      ("ci_thread_cpu_ms", "X-Madaar-CI-Thread-CPU-Ms"),
+                                      ("ci_app_ms", "X-Madaar-CI-App-Ms")):
+                    try:
+                        value = float(response.headers.get(header, ""))
+                        if math.isfinite(value) and 0 <= value <= 45_000:
+                            stages[stage] = value
+                    except (ValueError, TypeError):
+                        pass
+                if "ci_app_ms" in stages:
+                    stages["ci_outside_app_ms"] = max(0, stages["open_or_headers_ms"] - stages["ci_app_ms"])
                 require(status in expected, "unexpected_http_status")
                 if status == 204 or status in (403, 404):
                     ok = True
@@ -127,7 +150,7 @@ class VirtualCandidate:
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
             raise GateError("transport_or_decode") from None
         finally:
-            self.metrics.record(op, start, status, ok)
+            self.metrics.record(op, start, status, ok, stages)
 
     async def bootstrap(self):
         result = await self.request("csrf_bootstrap", "auth/csrf/")

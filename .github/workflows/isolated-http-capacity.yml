@@ -19,16 +19,6 @@ jobs:
   isolated-capacity:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - workers: 2
-            threads: 12
-          - workers: 4
-            threads: 6
-          - workers: 4
-            threads: 8
     services:
       postgres:
         image: postgres:16
@@ -74,23 +64,24 @@ jobs:
       - run: python -m unittest discover -s benchmarks -p test_quick_exam_capacity.py
       - run: python manage.py test attempts.test_candidate_execution_lock attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts attempts.tests.CandidateAttemptAPITests.test_navigation_projection_preserves_order_review_and_cleared_answers --noinput
       - run: python manage.py migrate --noinput
+      - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
       - name: Benchmark synthetic 100-question exams over loopback
         run: |
           set -euo pipefail
           umask 077
-          echo "CI CPU count: $(nproc); HTTP workers=${{ matrix.workers }} threads=${{ matrix.threads }}"
-          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers ${{ matrix.workers }} --threads ${{ matrix.threads }} --timeout 60 >/tmp/madaar-http.log 2>&1 &
-          server=$!
+          source benchmarks/ci_routed_http.sh
+          start_routed_http
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          python -m benchmarks.ci_resource_monitor "$server" &
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" &
           monitor=$!
-          trap 'kill "$server" "$worker" "$monitor" 2>/dev/null || true; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          trap 'kill "$worker" "$monitor" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
           python -m benchmarks.ci_capacity
 
   browser-navigation:
-    runs-on: ubuntu-latest
+    # Playwright 1.51 supports this standard GitHub-hosted runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
@@ -133,29 +124,32 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
       - run: pip install -r requirements.txt playwright==1.51.0
       - run: python -m playwright install chromium --with-deps
       - run: npm ci --prefix frontend
       - run: python manage.py migrate --noinput
+      - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
       - name: Real browser navigation against disposable HTTP backend
         run: |
           set -euo pipefail
           umask 077
           python manage.py seed_capacity_benchmark --cohort-size 10 --verbosity 0
-          gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 8 --timeout 60 >/tmp/madaar-browser-http.log 2>&1 &
-          server=$!
+          source benchmarks/ci_routed_http.sh
+          start_routed_http
           DJANGO_PROXY_TARGET=http://127.0.0.1:8765 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 >/tmp/madaar-browser-vite.log 2>&1 &
           vite=$!
-          trap 'kill "$server" "$vite" 2>/dev/null || true; rm -rf benchmarks/.capacity /tmp/madaar-browser-http.log /tmp/madaar-browser-vite.log' EXIT
+          trap 'kill "$vite" 2>/dev/null || true; stop_routed_http; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-browser-vite.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:5173/ >/dev/null
           python -m benchmarks.ci_browser_navigation
 
   scaled-capacity:
-    needs: isolated-capacity
-    # Comparison runs must finish before selecting a validated configuration.
-    # Do not advance automatically using an unvalidated worker profile.
-    if: ${{ false }}
+    # The identical routed topology must first pass 10, 50 and 100 actual
+    # candidates and a real browser check. A failure blocks larger cohorts.
+    needs: [isolated-capacity, browser-navigation]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     services:
@@ -203,16 +197,18 @@ jobs:
       - run: pip install -r requirements.txt aiohttp==3.14.5
       - run: python -m unittest benchmarks.ci_scaled_capacity_checks
       - run: python manage.py migrate --noinput
+      - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
       - name: Progressive 500 to 5000 candidate actual HTTP workloads
         run: |
           set -euo pipefail
           umask 077
-          echo "CI CPU count: $(nproc); HTTP workers=2 threads=12"
-          BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application --bind 127.0.0.1:8765 --workers 2 --threads 12 --timeout 60 >/tmp/madaar-http.log 2>&1 &
-          server=$!
+          source benchmarks/ci_routed_http.sh
+          start_routed_http
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          trap 'kill "$server" "$worker" 2>/dev/null || true; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" &
+          monitor=$!
+          trap 'kill "$worker" "$monitor" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
           ulimit -n
           python -m benchmarks.ci_scaled_capacity

@@ -26,9 +26,11 @@ def main():
         or os.getenv("GITHUB_REPOSITORY", "").casefold() != "abuhumayd1/madaar"
         or os.getenv("DATABASE_URL") != DSN):
         raise SystemExit("Disposable CI only")
-    master = int(sys.argv[1])
+    masters = [int(value) for value in sys.argv[1:]]
+    if not masters:
+        raise SystemExit('Worker master PID required')
     with psycopg.connect(DSN, autocommit=True, connect_timeout=5) as conn:
-        while Path(f"/proc/{master}").exists():
+        while all(Path(f"/proc/{master}").exists() for master in masters):
             now = time.perf_counter_ns()
             cpu = Path("/proc/stat").read_text().splitlines()[0].split()[1:]
             pressure = {}
@@ -36,7 +38,7 @@ def main():
                 path = Path(f"/proc/pressure/{kind}")
                 if path.exists():
                     pressure[kind] = path.read_text().splitlines()
-            socket = subprocess.run(["ss", "-lnt", "sport = :8765"], capture_output=True,
+            socket = subprocess.run(["ss", "-lnt", "( sport = :8765 or sport = :8766 or sport = :8767 )"], capture_output=True,
                                     text=True, check=False, timeout=2).stdout.splitlines()[1:]
             with conn.cursor() as cursor:
                 cursor.execute("""
@@ -49,8 +51,8 @@ def main():
                 cursor.execute("SHOW max_connections")
                 max_connections = int(cursor.fetchone()[0])
             print(json.dumps({"resource_sample_ns": now, "cpu_ticks": cpu,
-                              "pressure": pressure, "listen_queue": [line.split()[:3] for line in socket],
-                              "worker_threads_rss_cpu_time": process_stats(master),
+                              "pressure": pressure, "listen_queue": [line.split()[:4] for line in socket],
+                              "worker_threads_rss_cpu_time": {str(master): process_stats(master) for master in masters},
                               "db_states": db, "db_max_connections": max_connections}), flush=True)
             time.sleep(5)
 

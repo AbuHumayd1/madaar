@@ -30,10 +30,11 @@ class ScaleTests(unittest.TestCase):
     def test_metrics_include_failure_and_latency(self):
         import time
         metrics = Metrics()
-        metrics.record("attempt_start", time.monotonic() - .05, 201, True)
+        metrics.record("attempt_start", time.monotonic() - .05, 201, True, {"ci_entry_ms": 30.0})
         metrics.record("attempt_start", time.monotonic() - .1, 503, False)
         report = metrics.report()
         self.assertEqual(report["operations"]["attempt_start"]["failures"], 1)
+        self.assertEqual(report["operations"]["attempt_start"]["stage_timings_ms"]["ci_entry_ms"], {"samples": 1, "p95_ms": 30.0})
         self.assertGreaterEqual(report["operations"]["attempt_start"]["p95_ms"], 100)
 
     def test_phase_does_not_advance_after_failure(self):
