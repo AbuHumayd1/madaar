@@ -16,3 +16,13 @@ class BenchmarkAwareAnonRateThrottle(AnonRateThrottle):
             # Separate key namespace: untrusted XFF text must never impersonate a grant.
             return self.cache_format % {"scope": "benchmark_" + self.scope, "ident": identity}
         return key
+
+
+class PublicBootstrapThrottle(BenchmarkAwareAnonRateThrottle):
+    """Cheap requests every examination page makes before and after signing in.
+
+    A whole examination hall shares one address, so these cannot use the small
+    general anonymous budget. No credential is checked by these requests.
+    """
+
+    scope = "public_bootstrap"

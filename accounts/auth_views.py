@@ -15,6 +15,7 @@ from rest_framework.authentication import SessionAuthentication
 from candidates.models import Candidate
 from institutions.models import Institution
 from tenants.models import InstitutionMembership
+from config.throttles import PublicBootstrapThrottle
 from .registration import RegistrationSerializer
 from institutions.entitlements import access_summary
 
@@ -37,6 +38,7 @@ class SignInSerializer(serializers.Serializer):
 
 class CsrfTokenView(APIView):
     authentication_classes = ()
+    throttle_classes = (PublicBootstrapThrottle,)
     permission_classes = (AllowAny,)
 
     def get(self, request):
@@ -101,6 +103,7 @@ class RegisterView(APIView):
 
 class CurrentUserView(APIView):
     authentication_classes = (SessionAuthentication,)
+    throttle_classes = (PublicBootstrapThrottle,)
     permission_classes = (AllowAny,)
 
     def get(self, request):

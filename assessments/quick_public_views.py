@@ -25,7 +25,8 @@ from attempts.views import (
 from .quick_authentication import QuickExamAuthentication
 from .quick_serializers import StrictInputSerializer
 from .quick_sessions import COOKIE_NAME, COOKIE_PATH, INVALID_DETAILS, dummy_password_hash, logout_session, verify_and_create_session
-from .quick_throttles import QuickSessionThrottle, QuickVerifyIdentifierThrottle, QuickVerifyIPThrottle
+from config.throttles import PublicBootstrapThrottle
+from .quick_throttles import QuickSessionThrottle, QuickVerifyIdentifierThrottle, QuickVerifyIPThrottle, QuickVerifyIPTotalThrottle
 
 
 class VerificationSerializer(StrictInputSerializer):
@@ -49,7 +50,12 @@ class QuickPublicView(APIView):
 
 
 class QuickVerifyView(QuickPublicView):
-    throttle_classes = (QuickVerifyIPThrottle, QuickVerifyIdentifierThrottle)
+    throttle_classes = (QuickVerifyIPThrottle, QuickVerifyIPTotalThrottle, QuickVerifyIdentifierThrottle)
+
+    def throttled(self, request, wait):
+        # No PIN is checked for a refused request, so it is not a failed guess.
+        QuickVerifyIPThrottle.release(request)
+        super().throttled(request, wait)
 
     def post(self, request):
         serializer = VerificationSerializer(data=request.data)
@@ -57,6 +63,7 @@ class QuickVerifyView(QuickPublicView):
             check_password("", dummy_password_hash())
             return Response({"detail": INVALID_DETAILS}, status=status.HTTP_401_UNAUTHORIZED)
         session, token = verify_and_create_session(**serializer.validated_data)
+        QuickVerifyIPThrottle.release(request)
         response = Response({"verified": True})
         response.set_cookie(COOKIE_NAME, token, max_age=max(1, int((session.expires_at - timezone.now()).total_seconds())),
                             path=COOKIE_PATH, secure=settings.QUICK_EXAM_COOKIE_SECURE,
@@ -65,6 +72,8 @@ class QuickVerifyView(QuickPublicView):
 
 
 class QuickLogoutView(QuickPublicView):
+    throttle_classes = (PublicBootstrapThrottle,)
+
     def post(self, request):
         serializer = StrictInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

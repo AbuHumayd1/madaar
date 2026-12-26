@@ -37,6 +37,7 @@ DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
     "anon": "1000/hour",
     "quick_verify_ip": "200/minute",
+    "quick_verify_ip_total": "300/minute",
 })
 
 if os.environ.get("MADAAR_CI_SCALED_CAPACITY") == "1":
@@ -45,4 +46,5 @@ if os.environ.get("MADAAR_CI_SCALED_CAPACITY") == "1":
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].update({
         "anon": "100000/hour",
         "quick_verify_ip": "10000/minute",
+        "quick_verify_ip_total": "10000/minute",
     })
