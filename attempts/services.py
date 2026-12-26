@@ -449,11 +449,16 @@ def lock_access_attempt(context, attempt_id):
 
 def _quick_owned_attempt(context, attempt_id):
     try:
-        return Attempt.objects.select_related("assessment", "candidate", "institution").get(
+        # The immediately preceding committed session read already fetched
+        # the related objects. Keep the ownership/active predicates on this
+        # statement, but do not hydrate the same graph for a fourth time.
+        attempt = Attempt.objects.get(
             pk=attempt_id, candidate_id=context.candidate.pk,
             assessment_id=context.assessment.pk, institution_id=context.institution.pk,
             candidate__status=Candidate.Status.ACTIVE, institution__is_active=True,
         )
+        attempt.assessment, attempt.candidate, attempt.institution = context.assessment, context.candidate, context.institution
+        return attempt
     except Attempt.DoesNotExist:
         raise NotFound()
 

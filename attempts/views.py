@@ -1,4 +1,4 @@
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Prefetch, Exists, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 
 from assessments.models import Assessment
 from institutions.models import Institution
-from questions.models import Question
+from questions.models import Question, QuestionMedia
 from tenants.models import InstitutionMembership
 from .models import Answer, AnswerSelection, Attempt, AttemptQuestion, AttemptQuestionOption
 from .permissions import IsCandidateUser
@@ -194,11 +194,50 @@ class AttemptQuestionListView(CandidateAttemptAccessMixin, APIView):
         return self.read_response(request, attempt_id, prepare)
 
 
+def _candidate_question_projection(attempt, question_id):
+    """One PostgreSQL snapshot, containing only candidate-visible question data."""
+    from django.contrib.postgres.expressions import ArraySubquery
+    from django.db.models.functions import JSONObject
+    options = AttemptQuestionOption.objects.filter(attempt_question_id=OuterRef("pk")).order_by("order", "id").values(
+        payload=JSONObject(id="option_id", text="option__text"),
+    )
+    media = QuestionMedia.objects.filter(question_id=OuterRef("question_id")).order_by("order", "id").values(
+        payload=JSONObject(id="pk", alt_text="alt_text", caption="caption", order="order"),
+    )
+    selected = AnswerSelection.objects.filter(
+        answer__attempt_id=OuterRef("attempt_id"), answer__question_id=OuterRef("question_id"),
+    ).order_by("option_id").values("option_id")
+    row = AttemptQuestion.objects.filter(attempt_id=attempt.pk, question_id=question_id).annotate(
+        candidate_options=ArraySubquery(options),
+        candidate_media=ArraySubquery(media),
+        candidate_selections=ArraySubquery(selected),
+    ).values("pk", "question_id", "order", "marked_for_review", "question__text",
+             "question__question_type", "question__institution_id", "candidate_options",
+             "candidate_media", "candidate_selections").first()
+    if row is None:
+        raise NotFound()
+    selector = f'?institution={row["question__institution_id"]}' if row["question__institution_id"] else ""
+    return {
+        "id": row["question_id"], "attempt_question_id": row["pk"], "order": row["order"],
+        "question": {
+            "id": row["question_id"], "text": row["question__text"],
+            "question_type": row["question__question_type"],
+            "media": [{"id": str(m["id"]), "url": f'/api/v1/questions/media/{m["id"]}/{selector}',
+                       "alt_text": m["alt_text"] or "Question illustration",
+                       "caption": m["caption"], "order": m["order"]} for m in row["candidate_media"]],
+        },
+        "options": row["candidate_options"], "marked_for_review": row["marked_for_review"],
+        "selected_options": row["candidate_selections"],
+    }
+
+
 class AttemptQuestionDetailView(CandidateAttemptAccessMixin, APIView):
     permission_classes = (IsCandidateUser,)
 
     def get(self, request, attempt_id, question_id):
         def prepare(attempt):
+            if connection.vendor == "postgresql":
+                return _candidate_question_projection(attempt, question_id)
             row = get_object_or_404(
                 AttemptQuestion.objects.select_related("question").only(
                     "id", "attempt_id", "question_id", "order", "marked_for_review",

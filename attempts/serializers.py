@@ -1,4 +1,5 @@
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
 from .models import Answer, AnswerSelection, Attempt, AttemptQuestion
@@ -134,16 +135,44 @@ class CandidateAttemptSerializer(serializers.ModelSerializer):
             "unanswered_count", "marked_for_review_count", "remaining_seconds", "server_time", "immediate_score", "grading_status",
         )
 
+    def to_representation(self, obj):
+        # Avoid binding an entire generic ModelSerializer for every summary
+        # heartbeat. DateTimeField retains DRF/local timezone wire formatting;
+        # all score visibility and counts still use the existing helpers.
+        timestamp = serializers.DateTimeField()
+        total, answered, review = self._counts(obj)
+        return {
+            "id": obj.pk, "assessment_title": obj.assessment.title,
+            "assessment_type": obj.assessment.assessment_type,
+            "duration_minutes": obj.assessment.duration_minutes, "attempt_number": obj.attempt_number,
+            "status": obj.status, "started_at": timestamp.to_representation(obj.started_at),
+            "expires_at": timestamp.to_representation(obj.expires_at),
+            "submitted_at": timestamp.to_representation(obj.submitted_at) if obj.submitted_at else None,
+            "total_questions": total, "answered_count": answered, "unanswered_count": total - answered,
+            "marked_for_review_count": review, "remaining_seconds": self.get_remaining_seconds(obj),
+            "server_time": self.get_server_time(obj), "immediate_score": self.get_immediate_score(obj),
+            "grading_status": self.get_grading_status(obj),
+        }
+
     def _counts(self, obj):
         cache = getattr(self, "_count_cache", None)
         if cache is None:
             cache = self._count_cache = {}
         if obj.pk not in cache:
-            totals = obj.attempt_questions.aggregate(
+            # Independent correlated aggregates preserve the precise prior
+            # counts (including distinct answered IDs), without joining the
+            # multi-valued rows or requiring two SQL round trips.
+            questions = AttemptQuestion.objects.filter(attempt_id=OuterRef("pk")).order_by().values("attempt_id").annotate(
                 total=Count("pk"), review=Count("pk", filter=Q(marked_for_review=True)),
             )
-            answered = AnswerSelection.objects.filter(answer__attempt=obj).values("answer_id").distinct().count()
-            cache[obj.pk] = (totals["total"], answered, totals["review"])
+            selections = AnswerSelection.objects.filter(answer__attempt_id=OuterRef("pk")).order_by().values("answer__attempt_id").annotate(
+                answered=Count("answer_id", distinct=True),
+            )
+            cache[obj.pk] = Attempt.objects.filter(pk=obj.pk).annotate(
+                q_total=Coalesce(Subquery(questions.values("total")), 0),
+                q_answered=Coalesce(Subquery(selections.values("answered")), 0),
+                q_review=Coalesce(Subquery(questions.values("review")), 0),
+            ).values_list("q_total", "q_answered", "q_review").get()
         return cache[obj.pk]
 
     def get_total_questions(self, obj):

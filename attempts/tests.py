@@ -718,6 +718,43 @@ class CandidateAttemptAPITests(APITestCase):
         self.assertEqual(response.data["question"]["question_type"], Question.Type.MULTIPLE_CHOICE)
         self.assertTrue(all(not forbidden.intersection(option) for option in response.data["options"]))
 
+    def test_postgresql_question_projection_preserves_exact_candidate_contract(self):
+        from django.db import connection
+        from .serializers import CandidateExamQuestionSerializer
+        from .views import _candidate_question_projection
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL array projection")
+        attempt = self.begin()
+        chosen = self.multi.options.order_by("pk").values_list("pk", flat=True)[:2]
+        self.assertEqual(self.answer(attempt, self.multi, list(chosen)).status_code, 200)
+        row = AttemptQuestion.objects.get(attempt=attempt, question=self.multi)
+        row.marked_for_review = True
+        row.save(update_fields=("marked_for_review",))
+        expected = CandidateExamQuestionSerializer(row).data
+        with self.assertNumQueries(1):
+            actual = _candidate_question_projection(attempt, self.multi.pk)
+        self.assertEqual(actual, expected)
+        response = self.client.get(self.question_url(attempt, self.multi))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, expected)
+        self.assertEqual(actual["selected_options"], list(chosen))
+        self.assertTrue(actual["marked_for_review"])
+
+    def test_candidate_summary_projection_preserves_generic_serializer_contract(self):
+        from rest_framework import serializers
+        from unittest.mock import patch
+        from .serializers import CandidateAttemptSerializer
+        attempt = self.begin()
+        self.assertEqual(self.answer(attempt, self.mcq, [self.mcq.options.first().pk]).status_code, 200)
+        now = timezone.now()
+        with patch("django.utils.timezone.now", return_value=now):
+            expected = serializers.ModelSerializer.to_representation(CandidateAttemptSerializer(attempt), attempt)
+            self.assertEqual(CandidateAttemptSerializer(attempt).data, expected)
+        self.assertEqual(expected["answered_count"], 1)
+        self.assertEqual(expected["unanswered_count"], 3)
+        with self.assertNumQueries(1):
+            self.assertEqual(CandidateAttemptSerializer(attempt)._counts(attempt), (4, 1, 0))
+
     def test_candidate_navigation_and_summary_contain_no_result_fields(self):
         attempt = self.begin()
         forbidden = {"score", "grade", "percentage", "result", "is_correct", "answer_key"}
