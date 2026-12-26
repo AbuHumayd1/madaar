@@ -10,7 +10,7 @@ import { registerAccount } from '../src/services/onboarding.js'
 import { preferredPortalDestination } from '../src/utils/signInDestination.js'
 import postcss from 'postcss'
 
-const server = await createServer({ configLoader: 'runner', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] }, plugins: [{
+const server = await createServer({ cacheDir: 'node_modules/.vite-test-access-entitlements', configLoader: 'runner', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] }, plugins: [{
   name: 'access-fixtures', enforce: 'pre',
   resolveId(id) { if (id.endsWith('/context/AuthContext.jsx')) return '\0access-auth'; if (id.endsWith('/context/WorkspaceContext.jsx')) return '\0access-workspace' },
   load(id) { if (id === '\0access-auth') return 'export function useAuth(){return globalThis.__accessAuth} export function useOptionalAuth(){return globalThis.__accessAuth?.user}'; if (id === '\0access-workspace') return 'export function useWorkspace(){return globalThis.__accessWorkspace}' },

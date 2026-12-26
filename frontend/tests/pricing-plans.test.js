@@ -10,7 +10,7 @@ import { workspacePlans, readRequestedPlan, planDestination, acquisitionSearch }
 import { signInDestination } from '../src/utils/signInDestination.js'
 import { createWorkspace } from '../src/services/onboarding.js'
 
-const server = await createServer({ configLoader: 'runner', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] }, plugins: [{
+const server = await createServer({ cacheDir: 'node_modules/.vite-test-pricing-plans', configLoader: 'runner', server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] }, plugins: [{
   name: 'pricing-fixtures', enforce: 'pre',
   resolveId(id) { if (id === 'pricing-hooks') return '\0pricing-hooks'; if (id.endsWith('/context/AuthContext.jsx')) return '\0pricing-auth'; if (id.endsWith('/context/WorkspaceContext.jsx')) return '\0pricing-workspace'; if (id === 'pricing-router') return '\0pricing-router' },
   load(id) {
@@ -125,7 +125,7 @@ test('setup exposes plan review/change with broad institution types and no check
   assert.match(html, /<label[^>]*for="requested-plan"[^>]*>Workspace plan<\/label>/)
   assert.match(html, /<select[^>]*id="requested-plan"[^>]*>/)
   assert.match(html, /<option value="growth" selected="">Growth<\/option>/)
-  assert.match(html, /href="\/pricing">Compare workspace plans<\/a>/)
+  assert.match(html, /href="\/pricing"[^>]*>Compare workspace plans<\/a>/)
   assert.match(html, /Workspace access starts after payment is verified/)
   assert.doesNotMatch(html, /You selected/)
   for (const type of ['school','training','professional_exam','madrasah','cbt','competition','ngo','higher_education','other']) assert.ok(html.includes(`value="${type}"`), type)
