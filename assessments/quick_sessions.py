@@ -123,7 +123,7 @@ def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=N
 
 # Exact equivalent of READ_IDENTITY_FIELDS for the final read projection.
 # Preserve deferred fields and the shared validity predicate; no data cache.
-_FINAL_READ_MODELS = (
+_FINAL_READ_FIELDS = (
     ("s", QuickExamSession, ("id", "credential_id", "revoked_at", "expires_at",
                              "credential_version", "configuration_version")),
     ("c", QuickExamCredential, ("id", "candidate_id", "configuration_id", "active",
@@ -133,6 +133,17 @@ _FINAL_READ_MODELS = (
     ("exam", Assessment, ("id", "candidate_access", "institution_id", "show_score_immediately")),
     ("institution", Institution, ("id", "is_active")),
 )
+
+
+# Model.from_db expects the selected values in model concrete-field order
+# when materializing deferred instances, not arbitrary SELECT field order.
+_FINAL_READ_MODELS = tuple(
+    (alias, model, tuple(field.attname for field in model._meta.concrete_fields if field.attname in names))
+    for alias, model, names in _FINAL_READ_FIELDS
+)
+if any(set(actual) != set(expected) for (_, _, actual), (_, _, expected)
+       in zip(_FINAL_READ_MODELS, _FINAL_READ_FIELDS)):
+    raise RuntimeError("Final committed read field projection does not match model metadata.")
 
 
 @lru_cache(maxsize=2)
