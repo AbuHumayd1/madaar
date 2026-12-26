@@ -16,6 +16,15 @@ from config.settings.base import *  # noqa: F403,E402
 ALLOWED_HOSTS = ["127.0.0.1"]
 MIDDLEWARE = ["benchmarks.ci_timing.CapacityTimingMiddleware", *MIDDLEWARE]
 DEBUG = False
+# Match Render's shared multi-worker throttle backend with the already
+# provisioned loopback Redis service. Dedicated DB /1 isolates throttle
+# state from Celery; no limits, credentials, or production settings change.
+CACHES = {"default": {
+    "BACKEND": "django.core.cache.backends.redis.RedisCache",
+    "LOCATION": "redis://127.0.0.1:6379/1",
+    "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
+    "KEY_PREFIX": "madaar-capacity-ci",
+}}
 CELERY_TASK_ALWAYS_EAGER = False
 # Experiment only in guarded disposable CI: reuse each WSGI thread's
 # connection, with Django health checks after idle/reused connections.

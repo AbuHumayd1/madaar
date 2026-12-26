@@ -15,10 +15,10 @@ start_routed_http() {
   echo "CI CPU count: $(nproc); lifecycle=2 workers x 8 threads; interactive=2 workers x 8 threads; upstream keepalive=32"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 5 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   lifecycle_server=$!
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8767 --workers 2 --threads 8 --keep-alive 5 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8767 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   interactive_server=$!
   routed_dir=$(mktemp -d)
   cat >"$routed_dir/nginx.conf" <<'NGINX'
@@ -41,10 +41,14 @@ http {
     upstream lifecycle {
         server 127.0.0.1:8766;
         keepalive 32;
+        # Expire idle proxy connections before Gunicorn can close them.
+        keepalive_timeout 2s;
     }
     upstream interactive {
         server 127.0.0.1:8767;
         keepalive 32;
+        # Expire idle proxy connections before Gunicorn can close them.
+        keepalive_timeout 2s;
     }
     server {
         listen 127.0.0.1:8765;

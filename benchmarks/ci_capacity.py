@@ -4,6 +4,8 @@ Uses the existing 100-candidate ceiling, actual PINs, cookies, CSRF,
 PostgreSQL, Redis, Gunicorn and asynchronous grading. No public target option.
 """
 import json
+import math
+from decimal import Decimal, ROUND_HALF_UP
 import os
 import time
 from collections import defaultdict
@@ -22,6 +24,7 @@ from django.db import connection
 from assessments.models import Assessment
 from attempts.models import Attempt, AttemptQuestion, AttemptQuestionOption, Answer, AnswerSelection, AttemptGradingJob
 from results.models import Result, ResultQuestion
+from questions.models import QuestionOption
 from benchmarks.quick_exam_capacity import load_manifest, run_benchmark, Profile
 
 TARGET = "http://127.0.0.1:8765/api/v1"
@@ -54,6 +57,18 @@ def reconcile(assessment, credentials, report):
     results = Result.objects.filter(assessment=assessment)
     check(results.count() == count, "result count mismatch")
     check(ResultQuestion.objects.filter(result__assessment=assessment).count() == count * QUESTIONS, "result question count mismatch")
+    completion_times = list(AttemptGradingJob.objects.filter(attempt__assessment=assessment).values_list(
+        "attempt__submitted_at", "completed_at", "attempt_count"))
+    check(len(completion_times) == count and all(start and end and end >= start and tries >= 1
+        for start, end, tries in completion_times), "grading completion evidence mismatch")
+    grade_delay_ms = sorted((end - start).total_seconds() * 1000 for start, end, _ in completion_times)
+    # Independent answer-key evidence from the immutable assessment question
+    # revisions, never from candidate HTTP or the grading implementation.
+    correct_options = defaultdict(set)
+    for question_id, option_id in QuestionOption.objects.filter(
+            question_id__in=assessment.assessment_questions.values_list("question_id", flat=True),
+            is_correct=True).values_list("question_id", "pk"):
+        correct_options[question_id].add(option_id)
 
     check(Answer.objects.filter(attempt__assessment=assessment).count() == count * QUESTIONS, "answer count mismatch")
     check(AttemptQuestion.objects.filter(attempt__assessment=assessment).count() == count * QUESTIONS, "attempt question count mismatch")
@@ -71,10 +86,19 @@ def reconcile(assessment, credentials, report):
         selections = defaultdict(set)
         for aid, oid in AnswerSelection.objects.filter(answer__attempt_id__in=attempt_ids).values_list("answer_id", "option_id"):
             selections[aid].add(oid)
+        detailed = {(attempt_id, row_id): (state, offered_marks, obtained) for attempt_id, row_id, state, offered_marks, obtained in
+            ResultQuestion.objects.filter(result__attempt_id__in=attempt_ids).values_list(
+                "result__attempt_id", "attempt_question_id", "status", "marks_available", "marks_obtained")}
+        marked = {attempt_id: (candidate, tenant, exam, total, obtained, pass_mark, percentage, passed)
+            for attempt_id, candidate, tenant, exam, total, obtained, pass_mark, percentage, passed in
+            results.filter(attempt_id__in=attempt_ids).values_list("attempt_id", "candidate_id", "institution_id",
+                "assessment_id", "total_marks", "marks_obtained", "pass_mark", "percentage", "passed")}
         for index, credential in slots:
             a = by_candidate[credential.candidate_id]
             check(report["candidate_results"][index]["attempt_id"] == a.pk, "candidate identity mismatch")
             check(len(questions[a.pk]) == QUESTIONS, "candidate question count mismatch")
+            total_marks = Decimal("0.00")
+            expected_marks = Decimal("0.00")
             for ordinal, q in enumerate(questions[a.pk]):
                 ids = offered[q.pk]
                 pos = (SEED + index + ordinal) % len(ids)
@@ -84,7 +108,24 @@ def reconcile(assessment, credentials, report):
                 if ordinal % 23 == 11:
                     selected = selected[:1] if len(selected) > 1 else [ids[(pos+1) % len(ids)]]
                 check(selections[answers[(a.pk, q.question_id)]] == set(selected), "persisted selection mismatch")
-    return {"attempts": count, "exact_answers": count * QUESTIONS, "graded_results": results.count()}
+                key = correct_options[q.question_id]
+                check(bool(key) and key.issubset(ids), "invalid immutable answer key")
+                correct = set(selected) == key
+                expected_value = q.marks_available if correct else Decimal("0.00")
+                check(detailed.get((a.pk, q.pk)) == (
+                    ResultQuestion.Status.CORRECT if correct else ResultQuestion.Status.INCORRECT,
+                    q.marks_available, expected_value), "persisted question grade mismatch")
+                total_marks += q.marks_available
+                expected_marks += expected_value
+            expected_percentage = (expected_marks * 100 / total_marks).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            check(marked.get(a.pk) == (a.candidate_id, a.institution_id, a.assessment_id,
+                total_marks, expected_marks, a.pass_mark_snapshot, expected_percentage,
+                expected_marks >= a.pass_mark_snapshot), "persisted aggregate grade mismatch")
+    return {"attempts": count, "exact_answers": count * QUESTIONS, "graded_results": results.count(),
+            "exact_result_questions": count * QUESTIONS,
+            "grading_completion_ms": {"p50": round(grade_delay_ms[math.ceil(count*.50)-1], 3),
+                "p95": round(grade_delay_ms[math.ceil(count*.95)-1], 3), "max": round(grade_delay_ms[-1], 3)},
+            "grading_retries": sum(tries - 1 for _, _, tries in completion_times)}
 
 
 def main():

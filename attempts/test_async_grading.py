@@ -158,13 +158,14 @@ class AsyncGradingTests(acceptance_fixtures.AcceptanceFixtures, TestCase):
     def test_partial_worker_failure_rolls_back_results_but_preserves_accepted_attempt_and_retry(self):
         attempt, _, _, _, _ = self.submitted()
         job = AttemptGradingJob.objects.get(attempt=attempt)
-        original = ResultQuestion.objects.update_or_create
+        original = ResultQuestion.objects.bulk_create
 
-        def fail(*args, **kwargs):
-            original(*args, **kwargs)
+        def fail(rows, *args, **kwargs):
+            self.assertGreater(len(rows), 1)
+            original(rows[:1], *args, **kwargs)
             raise RuntimeError("private credential must never enter job diagnostics")
 
-        with patch("results.services.ResultQuestion.objects.update_or_create", side_effect=fail):
+        with patch("results.services.ResultQuestion.objects.bulk_create", side_effect=fail):
             outcome, delay = process_grading_job(job.pk)
         self.assertEqual(outcome, "retry_pending")
         self.assertGreater(delay, 0)
@@ -340,6 +341,43 @@ class AsyncGradingTests(acceptance_fixtures.AcceptanceFixtures, TestCase):
         answer_queries = [item["sql"] for item in captured.captured_queries
                           if "attempts_answer" in item["sql"].lower()]
         self.assertEqual(len(answer_queries), 1)
+
+    def test_hundred_question_grading_batches_reads_and_result_detail_writes(self):
+        Assessment.objects.filter(pk=self.quick_assessment.pk).update(status=Assessment.Status.DRAFT)
+        self.quick_assessment.status = Assessment.Status.DRAFT
+        for position in range(4, 101):
+            question = self.make_question(self, self.school, self.subject, self.mcq.question_type,
+                f"Grade batch question {position}", 1)
+            AssessmentQuestion.objects.create(assessment=self.quick_assessment, question=question, order=position, marks=1)
+        attempt_fixtures.finish_fixture_exam(self.quick_assessment)
+        attempt, _ = self.start_quick()
+        rows = list(attempt.attempt_questions.select_related("question").prefetch_related("question__options"))
+        self.assertEqual(len(rows), 100)
+        answers = Answer.objects.bulk_create([Answer(attempt=attempt, question_id=row.question_id,
+                                                     answered_at=timezone.now()) for row in rows])
+        AnswerSelection.objects.bulk_create([AnswerSelection(answer=answer, option=option)
+            for row, answer in zip(rows, answers) for option in row.question.options.all() if option.is_correct])
+        client = self.quick_client()
+        response = client.post(f"/api/v1/quick-exam/attempt/{attempt.pk}/submit/", {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        job = AttemptGradingJob.objects.get(attempt=attempt)
+        with CaptureQueriesContext(connection) as captured:
+            self.assertEqual(process_grading_job(job.pk)[0], "complete")
+        result = Result.objects.get(attempt=attempt)
+        self.assertEqual(result.marks_obtained, Decimal("100.00"))
+        self.assertEqual(result.total_marks, Decimal("100.00"))
+        self.assertEqual(result.questions.filter(status=ResultQuestion.Status.CORRECT).count(), 100)
+        self.assertEqual(result.questions.count(), 100)
+        detail_inserts = [row["sql"] for row in captured.captured_queries
+            if row["sql"].lstrip().upper().startswith("INSERT") and "results_resultquestion" in row["sql"].lower()]
+        self.assertEqual(len(detail_inserts), 1)
+        statements = [row["sql"] for row in captured.captured_queries if row["sql"].lstrip().upper().startswith(("SELECT", "INSERT", "UPDATE", "DELETE"))]
+        self.assertLessEqual(len(statements), 45, "grading must not perform one SQL round trip per question")
+        print(f"100-question grading SQL statements: {len(statements)}")
+        ids = set(result.questions.values_list("pk", flat=True))
+        from results.services import mark_attempt
+        mark_attempt(attempt.pk)
+        self.assertEqual(set(result.questions.values_list("pk", flat=True)), ids)
 
     def test_start_reuses_prefetched_options_and_batches_option_writes(self):
         with CaptureQueriesContext(connection) as captured:
