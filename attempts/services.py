@@ -4,7 +4,7 @@ from config.benchmark_observability import observe_service
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, Max, Prefetch
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
@@ -465,8 +465,18 @@ def _quick_owned_attempt(context, attempt_id):
 
 def read_access_attempt(context, attempt_id):
     """Committed Quick reads; genuine repairs retain the writer protocol."""
-    context = validate_quick_read_context(context)
-    attempt = _quick_owned_attempt(context, attempt_id)
+    if connection.vendor == "postgresql":
+        context = validate_quick_read_context(context, attempt_id=attempt_id, include_attempt=True)
+        snapshot = context.quick_session._attempt_snapshot
+        fields = Attempt._meta.concrete_fields
+        # This model is used only for preparing the response. The legacy
+        # expiry/terminal repair below still obtains a real locked fresh row.
+        attempt = Attempt.from_db(connection.alias, [field.attname for field in fields],
+                                   [field.to_python(snapshot[field.attname]) for field in fields])
+        attempt.assessment, attempt.candidate, attempt.institution = context.assessment, context.candidate, context.institution
+    else:
+        context = validate_quick_read_context(context)
+        attempt = _quick_owned_attempt(context, attempt_id)
     if attempt.status not in (Attempt.Status.IN_PROGRESS, Attempt.Status.SUBMITTED, Attempt.Status.EXPIRED):
         raise AttemptConflict("Only an in-progress attempt can be finalized.")
     terminal = attempt.status in (Attempt.Status.SUBMITTED, Attempt.Status.EXPIRED)

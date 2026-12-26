@@ -830,12 +830,35 @@ class QuickSessionTests(TestCase):
             fresh = recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk)
         selects = [row["sql"] for row in captured.captured_queries if row["sql"].lstrip().upper().startswith("SELECT")]
         self.assertEqual(len(selects), 1)
+        self.assertNotIn("pin_hash", selects[0])
         self.assertEqual(fresh.candidate.pk, self.quick_candidate.pk)
         self.assertEqual(fresh.assessment.pk, self.quick_assessment.pk)
         with self.assertRaises(NotFound):
             recheck_access_attempt(context, attempt.pk + 1000000)
         with self.assertRaises(NotFound):
             recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk + 1000000)
+
+    def test_postgresql_committed_attempt_projection_is_one_select_and_exact(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from rest_framework.exceptions import NotFound
+        from attempts.services import read_access_attempt
+        from .quick_sessions import resolve_session
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL committed projection")
+        attempt = self.begin()
+        context = resolve_session(token=self.client.cookies[COOKIE_NAME].value)
+        expected = Attempt.objects.values().get(pk=attempt.pk)
+        with CaptureQueriesContext(connection) as captured:
+            read = read_access_attempt(context, attempt.pk)
+        selects = [row["sql"] for row in captured if row["sql"].lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 1)
+        self.assertEqual({field.attname: getattr(read, field.attname) for field in Attempt._meta.concrete_fields}, expected)
+        self.assertEqual(read.assessment.pk, attempt.assessment_id)
+        self.assertEqual(read.candidate.pk, attempt.candidate_id)
+        self.assertEqual(read.institution.pk, attempt.institution_id)
+        with self.assertRaises(NotFound):
+            read_access_attempt(context, attempt.pk + 1000000)
 
     def test_cap5_final_recheck_discards_each_runner_payload_after_logout(self):
         from attempts.services import recheck_access_attempt

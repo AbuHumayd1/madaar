@@ -7,7 +7,8 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, F, OuterRef, Subquery, TextField
+from django.db.models.functions import Cast, JSONObject
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 
@@ -85,14 +86,14 @@ def resolve_session(*, token=None, session_id=None, lock=False):
     return _resolve_session(token=token, session_id=session_id, lock=False)
 
 
-def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=None):
+def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=None, include_attempt=False):
     """Internal read path: caller already owns the durable read boundary."""
     if not transaction.get_connection().in_atomic_block:
         raise transaction.TransactionManagementError("A committed read boundary is required.")
-    return _resolve_session(session_id=session_id, lock=False, attempt_id=attempt_id, question_id=question_id)
+    return _resolve_session(session_id=session_id, lock=False, attempt_id=attempt_id, question_id=question_id, include_attempt=include_attempt)
 
 
-def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None):
+def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None, include_attempt=False):
     if token is not None:
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
             raise AuthenticationFailed(INVALID_SESSION)
@@ -128,12 +129,42 @@ def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None
                 institution_id=OuterRef("credential__configuration__assessment__institution_id"),
                 candidate__status=Candidate.Status.ACTIVE, institution__is_active=True,
             )
-            queryset = queryset.annotate(_owned_attempt=Exists(owned))
+            if include_attempt:
+                # Initial committed read: fetch the owned attempt's exact
+                # persisted fields in the same statement as fresh session
+                # eligibility. Text casts retain datetime/decimal precision
+                # when reconstructing a read-only Django model.
+                payload = {
+                    field.attname: Cast(F(field.attname), TextField()) if field.get_internal_type() in {"DateTimeField", "DecimalField"}
+                    else F(field.attname) for field in Attempt._meta.concrete_fields
+                }
+                queryset = queryset.annotate(_attempt_snapshot=Subquery(
+                    owned.order_by().annotate(_payload=JSONObject(**payload)).values("_payload")[:1]
+                ))
+            else:
+                # Final authorization uses the very same validity predicate
+                # and ownership evidence, but never reads secret PIN hashes
+                # or unrelated candidate/assessment model fields.
+                queryset = queryset.annotate(_owned_attempt=Exists(owned)).only(
+                    "id", "credential_id", "revoked_at", "expires_at", "credential_version", "configuration_version",
+                    "credential__id", "credential__candidate_id", "credential__configuration_id",
+                    "credential__active", "credential__revoked_at", "credential__expires_at", "credential__version",
+                    "credential__candidate__id", "credential__candidate__status", "credential__candidate__institution_id",
+                    "credential__configuration__id", "credential__configuration__enabled",
+                    "credential__configuration__session_version", "credential__configuration__assessment_id",
+                    "credential__configuration__assessment__id", "credential__configuration__assessment__candidate_access",
+                    "credential__configuration__assessment__institution_id",
+                    "credential__configuration__assessment__show_score_immediately",
+                    "credential__configuration__assessment__institution__id",
+                    "credential__configuration__assessment__institution__is_active",
+                )
             if question_id is not None:
                 queryset = queryset.annotate(_owned_question=Exists(owned.filter(attempt_questions__question_id=question_id)))
         session = queryset.filter(**filters).first()
     if not session or not _session_valid(session, timezone.now()):
         raise AuthenticationFailed(INVALID_SESSION)
+    if include_attempt:
+        session._owned_attempt = session._attempt_snapshot is not None
     return _context(session)
 
 
