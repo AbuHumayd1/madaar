@@ -325,7 +325,7 @@ class BenchmarkIdentityHTTPTests(TestCase):
         self.assertFalse(type(self.quick_assessment).objects.get(pk=self.quick_assessment.pk).attempts.exists())
 
     def test_real_csrf_endpoint_limits_are_separate_for_two_slots(self):
-        for _ in range(120):
+        for _ in range(1200):  # public_bootstrap budget per address or slot
             self.assertEqual(self.client.get("/api/v1/auth/csrf/", **self.headers).status_code, 200)
         self.assertEqual(self.client.get("/api/v1/auth/csrf/", **self.headers).status_code, 429)
         second = issue_grant(self.policy, 2, KEY)
