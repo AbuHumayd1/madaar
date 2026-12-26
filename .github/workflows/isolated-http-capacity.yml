@@ -82,11 +82,16 @@ jobs:
           start_routed_http
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" &
-          monitor=$!
-          trap 'kill "$worker" "$monitor" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          capacity_client=
+          monitor=
+          trap 'kill "$worker" "${monitor:-}" "${capacity_client:-}" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
-          python -m benchmarks.ci_capacity
+          python -m benchmarks.ci_capacity &
+          capacity_client=$!
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" --load-generator "$capacity_client" --grading-worker "$worker" --proxy "$proxy_server" &
+          monitor=$!
+          wait "$capacity_client"
+          kill -0 "$monitor" || { echo "Resource monitor exited before the workload completed" >&2; exit 1; }
 
   browser-navigation:
     # Playwright 1.51 supports this standard GitHub-hosted runner image.
@@ -215,9 +220,14 @@ jobs:
           start_routed_http
           celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
           worker=$!
-          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" &
-          monitor=$!
-          trap 'kill "$worker" "$monitor" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          capacity_client=
+          monitor=
+          trap 'kill "$worker" "${monitor:-}" "${capacity_client:-}" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
           ulimit -n
-          python -m benchmarks.ci_scaled_capacity
+          python -m benchmarks.ci_scaled_capacity &
+          capacity_client=$!
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" --load-generator "$capacity_client" --grading-worker "$worker" --proxy "$proxy_server" &
+          monitor=$!
+          wait "$capacity_client"
+          kill -0 "$monitor" || { echo "Resource monitor exited before the workload completed" >&2; exit 1; }

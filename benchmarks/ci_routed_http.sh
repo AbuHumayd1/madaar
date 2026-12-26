@@ -8,10 +8,12 @@ start_routed_http() {
     echo "Refusing routed HTTP outside disposable CI" >&2
     return 1
   fi
-  # Keep the last fully validated 2+2 process layout. The 4-process
-  # interactive experiment did not clear the 100-candidate latency gates.
-  # All latency, workload, proxy and correctness checks remain unchanged.
-  echo "CI CPU count: $(nproc); lifecycle=2 workers x 8 threads; interactive=2 workers x 8 threads; upstream keepalive=32"
+  # Keep the measured 2+2 process/connection budget. During the sustained
+  # exam workload both lifecycle workers previously sat idle while the
+  # interactive workers saturated. Route answer and review writes to the
+  # existing lifecycle pool, leaving candidate read paths in the other pool.
+  # No duplicated shared upstream, retries, altered request mix or gates.
+  echo "CI CPU count: $(nproc); lifecycle-and-writes=2 workers x 8 threads; reads=2 workers x 8 threads; upstream keepalive=32"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
     --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
@@ -55,6 +57,7 @@ http {
         location = /api/v1/quick-exam/start/ { proxy_pass http://lifecycle; }
         location = /api/v1/quick-exam/verify/ { proxy_pass http://lifecycle; }
         location ~ ^/api/v1/quick-exam/attempt/[0-9]+/submit/$ { proxy_pass http://lifecycle; }
+        location ~ ^/api/v1/quick-exam/attempt/[0-9]+/questions/[0-9]+/(answer|review)/$ { proxy_pass http://lifecycle; }
         location / { proxy_pass http://interactive; }
     }
 }
