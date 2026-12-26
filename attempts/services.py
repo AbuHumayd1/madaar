@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db.models import Count, Max
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 
@@ -173,11 +173,13 @@ def start_access_attempt(context, *, now=None):
                 rows = _validate_assessment_for_candidate(assessment, candidate, now, access_mode=context.access_mode)
             # Quick revisions/options are immutable once deliverable. The shared
             # Assessment barrier prevents configuration changes while copying them.
-            used = Attempt.objects.filter(candidate=candidate, assessment=assessment).count()
-            if used >= assessment.attempt_limit:
+            history = Attempt.objects.filter(candidate=candidate, assessment=assessment).aggregate(
+                used=Count("pk"), last=Max("attempt_number"),
+            )
+            if history["used"] >= assessment.attempt_limit:
                 # Return normally so any expiry transition made above is committed.
                 return None, False
-            previous = Attempt.objects.filter(candidate=candidate, assessment=assessment).aggregate(last=Max("attempt_number"))["last"] or 0
+            previous = history["last"] or 0
             attempt = Attempt.objects.create(
                 institution=assessment.institution, assessment=assessment, candidate=candidate,
                 attempt_number=previous + 1, status=Attempt.Status.IN_PROGRESS,
