@@ -31,12 +31,13 @@ http {
     proxy_temp_path proxy_temp;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
-    proxy_set_header Connection "";
+    proxy_set_header Connection close;
     proxy_request_buffering off;
     proxy_buffering off;
     proxy_read_timeout 60s;
-    upstream lifecycle { server 127.0.0.1:8766; keepalive 32; }
-    upstream interactive { server 127.0.0.1:8767; keepalive 64; }
+    proxy_next_upstream off;
+    upstream lifecycle { server 127.0.0.1:8766;  }
+    upstream interactive { server 127.0.0.1:8767;  }
     server {
         listen 127.0.0.1:8765;
         server_name 127.0.0.1;
@@ -55,5 +56,7 @@ NGINX
 }
 stop_routed_http() {
   kill "${proxy_server:-}" "${lifecycle_server:-}" "${interactive_server:-}" 2>/dev/null || true
+  # Emit only aggregate error classes; raw proxy logs can contain request details.
+  python -c 'from collections import Counter; from pathlib import Path; p=Path("/tmp/madaar-nginx.log"); print("CI proxy error classes:", dict(Counter(line.split(" while ", 1)[0].split("] ", 1)[-1].split(": ", 1)[-1].split(",", 1)[0] for line in p.read_text().splitlines() if "upstream" in line and " while " in line))) if p.exists() else None'
   rm -rf "${routed_dir:-/nonexistent}" /tmp/madaar-nginx.log
 }
