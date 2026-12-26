@@ -74,6 +74,8 @@ jobs:
           assessments.test_quick_sessions.QuickSessionTests.test_postgresql_committed_attempt_projection_is_one_select_and_exact
           assessments.test_quick_sessions.QuickSessionTests.test_final_read_recheck_uses_one_select_and_rejects_missing_scope
           assessments.test_quick_sessions.QuickSessionTests.test_cap5_stale_request_context_cannot_read_after_committed_invalidation
+          assessments.test_quick_concurrency.QuickExecutionLockTests.test_cap5_autocommit_projections_are_fresh_without_transaction_roundtrips
+          assessments.test_quick_concurrency.QuickExecutionLockTests.test_cap5_read_boundary_refuses_an_outer_production_transaction
           --noinput
       - run: python manage.py migrate --noinput
       - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)

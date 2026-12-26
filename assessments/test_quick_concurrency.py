@@ -587,6 +587,31 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assertEqual(ResultQuestion.objects.filter(result__attempt=attempt).count(), 3)
 
 
+    def test_cap5_autocommit_projections_are_fresh_without_transaction_roundtrips(self):
+        from attempts.services import read_access_attempt, recheck_access_attempt
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL consolidated committed projection")
+        attempt = self.start(0)[0]
+        self.assertTrue(connection.get_autocommit())
+        self.assertFalse(connection.in_atomic_block)
+        with CaptureQueriesContext(connection) as captured:
+            context = resolve_session(token=self.tokens[0], identity_only=True)
+            read = read_access_attempt(context, attempt.pk)
+            final = recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk)
+            self.assertEqual(read.assessment.title, self.quick_assessment.title)
+            self.assertEqual(read.assessment.duration_minutes, self.quick_assessment.duration_minutes)
+            self.assertEqual(read.assessment.assessment_type, self.quick_assessment.assessment_type)
+            self.assertEqual(final.assessment.show_score_immediately, self.quick_assessment.show_score_immediately)
+        sql = [row["sql"].lstrip() for row in captured]
+        self.assertEqual(len(sql), 3)
+        self.assertTrue(all(statement.upper().startswith("SELECT") for statement in sql))
+        self.assertTrue(all("pin_hash" not in statement for statement in sql))
+        self.assertTrue(connection.get_autocommit())
+        logout_session(self.tokens[0])
+        for operation in (read_access_attempt, recheck_access_attempt):
+            with self.assertRaises(AuthenticationFailed):
+                operation(context, attempt.pk)
+
     def test_cap5_read_boundary_refuses_an_outer_production_transaction(self):
         from attempts.services import read_access_attempt
         attempt = self.start(0)[0]

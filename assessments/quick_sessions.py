@@ -77,23 +77,46 @@ def _locked_credential(credential_id):
     return credential
 
 
-def resolve_session(*, token=None, session_id=None, lock=False):
+# The non-locking identity projection must include every field used by
+# _session_valid/_credential_valid. Mutation paths resolve and lock full rows.
+READ_IDENTITY_FIELDS = (
+    "id", "credential_id", "revoked_at", "expires_at", "credential_version", "configuration_version",
+    "credential__id", "credential__candidate_id", "credential__configuration_id",
+    "credential__active", "credential__revoked_at", "credential__expires_at", "credential__version",
+    "credential__candidate__id", "credential__candidate__status", "credential__candidate__institution_id",
+    "credential__configuration__id", "credential__configuration__enabled",
+    "credential__configuration__session_version", "credential__configuration__assessment_id",
+    "credential__configuration__assessment__id", "credential__configuration__assessment__candidate_access",
+    "credential__configuration__assessment__institution_id",
+    "credential__configuration__assessment__show_score_immediately",
+    "credential__configuration__assessment__institution__id",
+    "credential__configuration__assessment__institution__is_active",
+)
+ATTEMPT_VIEW_FIELDS = (
+    "credential__configuration__assessment__title",
+    "credential__configuration__assessment__assessment_type",
+    "credential__configuration__assessment__duration_minutes",
+)
+
+
+def resolve_session(*, token=None, session_id=None, lock=False, identity_only=False):
     if lock:
         with transaction.atomic():
             return _resolve_session(token=token, session_id=session_id, lock=True)
     # Non-locking authentication now obtains all eligibility evidence in one
     # statement. No transaction round trip or cached authorization is needed.
-    return _resolve_session(token=token, session_id=session_id, lock=False)
+    return _resolve_session(token=token, session_id=session_id, lock=False, identity_only=identity_only)
 
 
 def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=None, include_attempt=False):
-    """Internal read path: caller already owns the durable read boundary."""
-    if not transaction.get_connection().in_atomic_block:
+    """Internal read path: a fresh autocommit statement or durable read boundary."""
+    database = transaction.get_connection()
+    if not database.in_atomic_block and not database.get_autocommit():
         raise transaction.TransactionManagementError("A committed read boundary is required.")
     return _resolve_session(session_id=session_id, lock=False, attempt_id=attempt_id, question_id=question_id, include_attempt=include_attempt)
 
 
-def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None, include_attempt=False):
+def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None, include_attempt=False, identity_only=False):
     if token is not None:
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
             raise AuthenticationFailed(INVALID_SESSION)
@@ -121,6 +144,8 @@ def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None
         queryset = QuickExamSession.objects.select_related(
             "credential__configuration__assessment__institution", "credential__candidate",
         ).annotate(_assigned_candidate=Exists(assigned))
+        if identity_only:
+            queryset = queryset.only(*READ_IDENTITY_FIELDS)
         if attempt_id is not None:
             from attempts.models import Attempt
             owned = Attempt.objects.filter(
@@ -140,24 +165,12 @@ def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None
                 }
                 queryset = queryset.annotate(_attempt_snapshot=Subquery(
                     owned.order_by().annotate(_payload=JSONObject(**payload)).values("_payload")[:1]
-                ))
+                )).only(*READ_IDENTITY_FIELDS, *ATTEMPT_VIEW_FIELDS)
             else:
                 # Final authorization uses the very same validity predicate
                 # and ownership evidence, but never reads secret PIN hashes
                 # or unrelated candidate/assessment model fields.
-                queryset = queryset.annotate(_owned_attempt=Exists(owned)).only(
-                    "id", "credential_id", "revoked_at", "expires_at", "credential_version", "configuration_version",
-                    "credential__id", "credential__candidate_id", "credential__configuration_id",
-                    "credential__active", "credential__revoked_at", "credential__expires_at", "credential__version",
-                    "credential__candidate__id", "credential__candidate__status", "credential__candidate__institution_id",
-                    "credential__configuration__id", "credential__configuration__enabled",
-                    "credential__configuration__session_version", "credential__configuration__assessment_id",
-                    "credential__configuration__assessment__id", "credential__configuration__assessment__candidate_access",
-                    "credential__configuration__assessment__institution_id",
-                    "credential__configuration__assessment__show_score_immediately",
-                    "credential__configuration__assessment__institution__id",
-                    "credential__configuration__assessment__institution__is_active",
-                )
+                queryset = queryset.annotate(_owned_attempt=Exists(owned)).only(*READ_IDENTITY_FIELDS)
             if question_id is not None:
                 queryset = queryset.annotate(_owned_question=Exists(owned.filter(attempt_questions__question_id=question_id)))
         session = queryset.filter(**filters).first()

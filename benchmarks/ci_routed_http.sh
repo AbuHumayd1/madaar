@@ -8,12 +8,11 @@ start_routed_http() {
     echo "Refusing routed HTTP outside disposable CI" >&2
     return 1
   fi
-  # Same measured two disjoint 2x8 worker pools. At 100 candidates the
-  # prior steady median was 1.507 CPU cores on reads and 0.953 on writes.
-  # Divert 20% of reads (~0.30 cores) to balance that 0.55-core gap.
-  # Admission/start/submit bursts use both pools; no double-counted shared
-  # upstream, retry, altered request mix, credentials or relaxed gate.
-  echo "CI CPU count: $(nproc); 2+2 workers x 8 threads; read split 20:80; burst split 50:50; upstream keepalive=32"
+  # Keep the two disjoint 2x8 pools. The measured 20% read diversion
+  # balanced average CPU but regressed answer-save p95 (869 ms vs 207 ms).
+  # Keep writes protected and the measured 50:50 burst split, which passed
+  # simultaneous start/submit gates at 100. No retries or altered workload.
+  echo "CI CPU count: $(nproc); 2+2 workers x 8 threads; dedicated reads and writes; burst split 50:50; upstream keepalive=32"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
     --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
@@ -54,10 +53,6 @@ http {
     # Stable incoming connection serials, not session cookies or identity
     # data, determine the split. Both names refer to the same existing,
     # disjoint upstream groups and preserve their keepalive configuration.
-    split_clients "$connection" $quick_read_pool {
-        20% lifecycle;
-        * interactive;
-    }
     split_clients "$connection" $quick_burst_pool {
         50% lifecycle;
         * interactive;
@@ -69,7 +64,6 @@ http {
         location = /api/v1/quick-exam/verify/ { proxy_pass http://$quick_burst_pool; }
         location ~ ^/api/v1/quick-exam/attempt/[0-9]+/submit/$ { proxy_pass http://$quick_burst_pool; }
         location ~ ^/api/v1/quick-exam/attempt/[0-9]+/questions/[0-9]+/(answer|review)/$ { proxy_pass http://lifecycle; }
-        location /api/v1/quick-exam/ { proxy_pass http://$quick_read_pool; }
         location / { proxy_pass http://interactive; }
     }
 }
