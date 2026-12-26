@@ -87,6 +87,26 @@
   border: 1px solid var(--border);
   border-radius: .55rem;
 }
+.onboarding .setup-password { position: relative; min-width: 0; }
+.onboarding.madaar-access .setup-password .form-control { padding-inline-end: 3.2rem; }
+.onboarding .setup-password .form-control::-ms-reveal { display: none; }
+.onboarding .setup-password > button {
+  position: absolute;
+  inset-inline-end: .15rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: .45rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.onboarding .setup-password > button:hover { color: var(--text); }
+.onboarding .setup-password > button:disabled { cursor: not-allowed; opacity: .6; }
 .onboarding.madaar-access :is(.form-hint, .onboarding-field-error) {
   display: block;
   margin: .35rem 0 0;

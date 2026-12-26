@@ -6,6 +6,7 @@ import { PublicLocaleTree, translatePublicText, usePublicLocale } from '../../co
 import { apiFetch } from '../../services/api.js'
 import { createWorkspace, setupEntry, onboardingDestination } from '../../services/onboarding.js'
 import Button from '../../components/common/Button.jsx'
+import Icon from '../../components/common/Icon.jsx'
 import LogoWordmark from '../../components/common/LogoWordmark.jsx'
 import LoadingState from '../../components/common/LoadingState.jsx'
 import './onboarding.css'
@@ -40,6 +41,21 @@ function SetupField({ name, label, errors, children, hint }) {
     {hint && <small className="form-hint" id={`setup-${name}-hint`}>{hint}</small>}
     {errors[name] && <small className="onboarding-field-error" id={`setup-${name}-error`}>{errors[name]}</small>}
   </div></PublicLocaleTree>
+}
+
+function SetupPasswordInput({ input, confirmation = false }) {
+  const [visible, setVisible] = useState(false)
+  const { locale } = usePublicLocale()
+  const label = confirmation
+    ? (visible ? 'Hide confirmation password' : 'Show confirmation password')
+    : (visible ? 'Hide password' : 'Show password')
+  return <div className="setup-password">
+    <input {...input} type={visible ? 'text' : 'password'} />
+    <button type="button" aria-controls={input.id} aria-label={locale === 'ar' ? translatePublicText(label) : label}
+      onClick={() => setVisible(previous => !previous)}>
+      <Icon name={visible ? 'eyeOff' : 'eye'} size={20} />
+    </button>
+  </div>
 }
 
 export default function OnboardingPage({ registration = false }) {
@@ -175,8 +191,8 @@ export default function OnboardingPage({ registration = false }) {
                 <SetupField name="last_name" label="Last name" errors={errors}><input {...inputProps('last_name', { autoComplete: 'family-name', maxLength: 150, required: true })} /></SetupField>
               </div>
               <SetupField name="email" label="Email address" errors={errors}><input {...inputProps('email', { type: 'email', dir: 'ltr', autoComplete: 'email', maxLength: 254, required: true })} /></SetupField>
-              <SetupField name="password" label="Password" errors={errors} hint="Use at least 8 characters. Avoid common passwords and personal details."><input {...inputProps('password', { type: 'password', autoComplete: 'new-password', maxLength: 128, required: true, hint: true })} /></SetupField>
-              <SetupField name="password_confirmation" label="Confirm password" errors={errors}><input {...inputProps('password_confirmation', { type: 'password', autoComplete: 'new-password', maxLength: 128, required: true })} /></SetupField>
+              <SetupField name="password" label="Password" errors={errors} hint="Use at least 8 characters. Avoid common passwords and personal details."><SetupPasswordInput input={inputProps('password', { autoComplete: 'new-password', maxLength: 128, required: true, hint: true })} /></SetupField>
+              <SetupField name="password_confirmation" label="Confirm password" errors={errors}><SetupPasswordInput confirmation input={inputProps('password_confirmation', { autoComplete: 'new-password', maxLength: 128, required: true })} /></SetupField>
             </> : <>
               <SetupField name="name" label="Workspace name" errors={errors}><input {...inputProps('name', { maxLength: 200, required: true, autoComplete: 'organization' })} /></SetupField>
               <SetupField name="institution_type" label="Workspace type" errors={errors}><select {...inputProps('institution_type', { required: true, defaultValue: '' })}><option value="" disabled>Choose a workspace type</option>{types.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></SetupField>

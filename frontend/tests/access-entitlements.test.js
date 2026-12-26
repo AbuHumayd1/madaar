@@ -35,7 +35,13 @@ test('signup renders only initial account fields in English and Arabic using exi
       const html = render(Setup, { registration: true })
       for (const field of ['first_name', 'last_name', 'email', 'password', 'password_confirmation']) assert.ok(html.includes(`name="${field}"`))
       assert.doesNotMatch(html, /name="institution_type"|name="plan"/)
-      assert.match(html, /autoComplete="new-password"/i)
+      assert.equal((html.match(/type="password"/g) || []).length, 2)
+      assert.equal((html.match(/autoComplete="new-password"/gi) || []).length, 2)
+      assert.match(html, /<button type="button" aria-controls="setup-password"/)
+      assert.match(html, /<button type="button" aria-controls="setup-password_confirmation"/)
+      assert.equal((html.match(/class="icon--eye"/g) || []).length, 2)
+      assert.ok(html.includes(language === 'ar' ? 'إظهار تأكيد كلمة المرور' : 'Show confirmation password'))
+
       assert.ok(html.includes(language === 'ar' ? 'dir="rtl"' : 'dir="ltr"'))
       assert.ok(html.includes(language === 'ar' ? 'إنشاء حسابك' : 'Create your account'))
     }
