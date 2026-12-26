@@ -8,12 +8,12 @@ start_routed_http() {
     echo "Refusing routed HTTP outside disposable CI" >&2
     return 1
   fi
-  # Keep the measured 2+2 process/connection budget. During the sustained
-  # exam workload both lifecycle workers previously sat idle while the
-  # interactive workers saturated. Route answer and review writes to the
-  # existing lifecycle pool, leaving candidate read paths in the other pool.
-  # No duplicated shared upstream, retries, altered request mix or gates.
-  echo "CI CPU count: $(nproc); lifecycle-and-writes=2 workers x 8 threads; reads=2 workers x 8 threads; upstream keepalive=32"
+  # Same measured two disjoint 2x8 worker pools. At 100 candidates the
+  # prior steady median was 1.507 CPU cores on reads and 0.953 on writes.
+  # Divert 20% of reads (~0.30 cores) to balance that 0.55-core gap.
+  # Admission/start/submit bursts use both pools; no double-counted shared
+  # upstream, retry, altered request mix, credentials or relaxed gate.
+  echo "CI CPU count: $(nproc); 2+2 workers x 8 threads; read split 20:80; burst split 50:50; upstream keepalive=32"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
     --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
@@ -51,13 +51,25 @@ http {
         # Expire idle proxy connections before Gunicorn can close them.
         keepalive_timeout 2s;
     }
+    # Stable incoming connection serials, not session cookies or identity
+    # data, determine the split. Both names refer to the same existing,
+    # disjoint upstream groups and preserve their keepalive configuration.
+    split_clients "$connection" $quick_read_pool {
+        20% lifecycle;
+        * interactive;
+    }
+    split_clients "$connection" $quick_burst_pool {
+        50% lifecycle;
+        * interactive;
+    }
     server {
         listen 127.0.0.1:8765;
         server_name 127.0.0.1;
-        location = /api/v1/quick-exam/start/ { proxy_pass http://lifecycle; }
-        location = /api/v1/quick-exam/verify/ { proxy_pass http://lifecycle; }
-        location ~ ^/api/v1/quick-exam/attempt/[0-9]+/submit/$ { proxy_pass http://lifecycle; }
+        location = /api/v1/quick-exam/start/ { proxy_pass http://$quick_burst_pool; }
+        location = /api/v1/quick-exam/verify/ { proxy_pass http://$quick_burst_pool; }
+        location ~ ^/api/v1/quick-exam/attempt/[0-9]+/submit/$ { proxy_pass http://$quick_burst_pool; }
         location ~ ^/api/v1/quick-exam/attempt/[0-9]+/questions/[0-9]+/(answer|review)/$ { proxy_pass http://lifecycle; }
+        location /api/v1/quick-exam/ { proxy_pass http://$quick_read_pool; }
         location / { proxy_pass http://interactive; }
     }
 }
