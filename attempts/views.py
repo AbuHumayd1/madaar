@@ -176,6 +176,23 @@ class AttemptIntegrityView(CandidateAttemptAccessMixin, APIView):
         return Response(result)
 
 
+@lru_cache(maxsize=1)
+def _candidate_navigation_sql():
+    # Identifiers are fixed model metadata; only the attempt ID is bound.
+    quote = connection.ops.quote_name
+    table = lambda model: quote(model._meta.db_table)
+    return f"""
+        SELECT aq.question_id, aq."order", EXISTS (
+            SELECT 1 FROM {table(Answer)} answer
+            JOIN {table(AnswerSelection)} selection ON selection.answer_id = answer.id
+            WHERE answer.attempt_id = aq.attempt_id AND answer.question_id = aq.question_id
+        ), aq.marked_for_review
+        FROM {table(AttemptQuestion)} aq
+        WHERE aq.attempt_id = %s
+        ORDER BY aq."order"
+    """
+
+
 class AttemptQuestionListView(CandidateAttemptAccessMixin, APIView):
     permission_classes = (IsCandidateUser,)
 
@@ -183,12 +200,19 @@ class AttemptQuestionListView(CandidateAttemptAccessMixin, APIView):
         def prepare(attempt):
             # One narrow, statement-consistent read; no per-row model/DRF
             # construction. Keep the same explicit candidate-safe field allowlist.
-            selections = AnswerSelection.objects.filter(
-                answer__attempt_id=attempt.pk, answer__question_id=OuterRef("question_id"),
-            )
-            rows = attempt.attempt_questions.annotate(
-                answered=Exists(selections),
-            ).order_by("order").values_list("question_id", "order", "answered", "marked_for_review")
+            if connection.vendor == "postgresql":
+                # Reuse SQL text, never candidate data; preserve the same
+                # statement-consistent EXISTS semantics (cleared answers false).
+                with connection.cursor() as cursor:
+                    cursor.execute(_candidate_navigation_sql(), [attempt.pk])
+                    rows = cursor.fetchall()
+            else:
+                selections = AnswerSelection.objects.filter(
+                    answer__attempt_id=attempt.pk, answer__question_id=OuterRef("question_id"),
+                )
+                rows = attempt.attempt_questions.annotate(
+                    answered=Exists(selections),
+                ).order_by("order").values_list("question_id", "order", "answered", "marked_for_review")
             return [
                 {"id": question_id, "order": order, "answered": answered, "marked_for_review": review}
                 for question_id, order, answered, review in rows
