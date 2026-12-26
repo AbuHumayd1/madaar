@@ -60,8 +60,24 @@ test('saved Quick delivery only configures its exam code and never generates cre
   nodes.find(n=>n.type==='input'&&n.props.maxLength===32).props.onChange({target:{value:'PILOT-NEW'}})
   nodes=draw({exam:quick});await nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}})
   assert.equal(f.calls[0].path,'11/quick-access/')
-  assert.deepEqual(f.calls[0].options.body,{exam_code:'PILOT-NEW',enabled:true})
+  assert.deepEqual(f.calls[0].options.body,{exam_code:'PILOT-NEW',enabled:true,require_pin:true})
   assert.ok(f.calls.every(c=>!c.path.includes('credentials')))
+}))
+
+test('administrator explicitly chooses PIN-free entry only before credentials exist',async()=>controller(async(f,draw)=>{
+  f.credentials={...f.credentials,count:0}
+  draw();let nodes=draw()
+  const selector=nodes.find(n=>n.type==='select')
+  assert.equal(selector.props.value,'pin')
+  assert.equal(selector.props.disabled,false)
+  selector.props.onChange({target:{value:'standard'}})
+  nodes=draw()
+  assert.ok(nodes.some(n=>n.props?.children==='Without a PIN, anyone who knows a valid exam code and candidate ID can enter. Use only for supervised or low-stakes exams.'))
+  await nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}})
+  assert.deepEqual(f.calls[0].options.body,{exam_code:'PILOT-ACCESS',enabled:true,require_pin:false})
+  assert.ok(f.calls.every(c=>!c.path.includes('credentials')))
+  f.credentials={...f.credentials,count:1}
+  assert.equal(draw().find(n=>n.type==='select').props.disabled,true)
 }))
 
 test('locked exams group eligibility and zero missing credentials disable bulk generation',async()=>controller(async(f,draw)=>{
