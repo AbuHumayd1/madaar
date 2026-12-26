@@ -34,6 +34,7 @@ export const onboardingAr = {
   'Create an account, then set up your workspace.': 'أنشئ حسابا، ثم أعد مساحة عملك.',
   'You will be the administrator of this workspace.': 'ستكون مسؤول هذه المساحة.',
   'First name': 'الاسم الأول', 'Last name': 'اسم العائلة', 'Confirm password': 'تأكيد كلمة المرور',
+  'Show confirmation password': 'إظهار تأكيد كلمة المرور', 'Hide confirmation password': 'إخفاء تأكيد كلمة المرور',
   'Workspace name': 'اسم مساحة العمل', 'Workspace type': 'نوع مساحة العمل',
   'Contact email (optional)': 'البريد الإلكتروني للتواصل (اختياري)',
   'Phone number (optional)': 'رقم الهاتف (اختياري)', 'Time zone': 'المنطقة الزمنية',
