@@ -79,6 +79,47 @@ class QuickSessionTests(TestCase):
         self.assertNotIn(COOKIE_NAME, response.cookies)
         self.assertFalse(QuickExamSession.objects.exists())
 
+    def verify_without_pin(self, **extra):
+        return self.client.post(self.base + "verify/", {
+            "exam_code": self.configuration.exam_code,
+            "candidate_id": self.quick_candidate.candidate_id, **extra,
+        }, format="json")
+
+    def enable_standard_mode(self):
+        # Configure the mode before issuing the credential, as an institution
+        # administrator must do in the actual application.
+        self.credential.delete()
+        self.configuration, _ = configure_quick_access(
+            self.quick_assessment, self.admin, require_pin=False,
+        )
+        self.credential = QuickExamCredential.objects.create(
+            configuration=self.configuration, candidate=self.quick_candidate,
+            pin_hash=make_password(self.PIN),
+        )
+
+    def test_default_secure_exam_rejects_missing_pin_generically(self):
+        self.assert_generic(self.verify_without_pin())
+        cache.clear()
+        self.assert_generic(self.verify_without_pin(candidate_id="UNKNOWN"))
+
+    def test_explicit_standard_exam_enters_with_two_fields(self):
+        self.enable_standard_mode()
+        response = self.verify_without_pin()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn(COOKIE_NAME, response.cookies)
+        response = self.client.post(self.base + "start/", {}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(Attempt.objects.get(pk=response.data["id"]).candidate_id, self.quick_candidate.pk)
+
+    def test_standard_mode_does_not_allow_invalid_inactive_or_revoked_credentials(self):
+        self.enable_standard_mode()
+        self.assert_generic(self.verify_without_pin(candidate_id="UNKNOWN"))
+        cache.clear()
+        self.assert_generic(self.verify_without_pin(pin="WRONG"))
+        cache.clear()
+        revoke_credential(self.configuration, self.quick_candidate, self.admin)
+        self.assert_generic(self.verify_without_pin())
+
     def test_valid_credentials_create_only_limited_session(self):
         users, memberships = User.objects.count(), InstitutionMembership.objects.count()
         self.login_quick()

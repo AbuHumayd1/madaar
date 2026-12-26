@@ -239,7 +239,7 @@ test('actual Quick entry has localized supporting content, credential fields, co
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } })
   const previousStorage = globalThis.localStorage
   try {
-    const { QuickEntryPage } = await server.ssrLoadModule('/src/pages/public/QuickExamPages.jsx')
+    const { QuickEntryPage, QuickCredentialForm } = await server.ssrLoadModule('/src/pages/public/QuickExamPages.jsx')
     const { PublicLocaleProvider, PublicLocaleTree } = await server.ssrLoadModule('/src/context/PublicLocaleContext.jsx')
     for (const locale of ['en', 'ar']) {
       globalThis.localStorage = { getItem: () => locale }
@@ -249,9 +249,16 @@ test('actual Quick entry has localized supporting content, credential fields, co
       assert.match(html, /quick-exam-entry__copy/); assert.match(html, /quick-exam-entry__card/)
       for (const text of ['Take an Exam', 'Ready to begin?', 'Enter the examination details provided by your institution or examination organiser.', 'You will review the examination details and instructions before your timer begins.', 'Continue']) assert.ok(html.includes(t(text)))
       assert.match(html, /role="status"/); assert.ok(html.includes(t('Your access has expired. Verify your details again to continue.')))
-      for (const name of ['exam_code', 'candidate_id', 'pin']) assert.ok(html.includes(`name="${name}"`))
-      assert.match(html, /type="password"/); assert.match(html, /aria-controls="quick-pin" aria-pressed="false"/)
-      assert.ok(html.includes(t('Show PIN'))); assert.match(html, /type="submit"/); assert.match(html, /href="\/"/)
+      for (const name of ['exam_code', 'candidate_id']) assert.ok(html.includes(`name="${name}"`))
+      assert.doesNotMatch(html, /name="pin"|type="password"/)
+      assert.ok(html.includes(t('Use access PIN')))
+      assert.match(html, /type="submit"/); assert.match(html, /href="\/"/)
+      const secure = renderToStaticMarkup(React.createElement(QuickCredentialForm, { t, requiresPin: true, onUsePin() {} }))
+      for (const name of ['exam_code', 'candidate_id', 'pin']) assert.ok(secure.includes(`name="${name}"`))
+      assert.match(secure, /type="password"/); assert.match(secure, /aria-controls="quick-pin" aria-pressed="false"/)
+      assert.ok(secure.includes(t('Show PIN')))
+      assert.ok(secure.includes(t('Use exam code and candidate ID only')))
+      assert.match(secure, /type="submit"/)
       assert.doesNotMatch(html, /role="timer"|data-public-reveal/)
       assert.ok(html.includes(`dir="${locale === 'ar' ? 'rtl' : 'ltr'}"`))
     }

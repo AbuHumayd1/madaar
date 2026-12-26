@@ -64,6 +64,27 @@ class QuickExamAccessTests(TestCase):
         self.assertEqual(response.data["session_version"], 1)
         self.assertEqual(self.client.get(self.base(self.other_exam)).data["exam_code"], "BEF2026")
 
+    def test_pin_required_is_default_and_standard_mode_must_be_explicit(self):
+        self.assertTrue(self.client.get(self.base()).data["require_pin"])
+        response = self.client.patch(self.base(), {"require_pin": False}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data["require_pin"])
+        self.assertEqual(response.data["session_version"], 2)
+        issued = self.issue()
+        self.assertEqual(issued.status_code, 201, issued.data)
+        self.assertNotIn("initial_pin", issued.data)
+        response = self.client.patch(self.base(), {"require_pin": True}, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.config.refresh_from_db()
+        self.assertFalse(self.config.require_pin)
+
+    def test_pin_mode_cannot_be_changed_after_attempt_history(self):
+        self.history()
+        response = self.client.patch(self.base(), {"require_pin": False}, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.config.refresh_from_db()
+        self.assertTrue(self.config.require_pin)
+
     def test_malformed_or_non_ascii_codes_are_rejected(self):
         for code in ("", "ABC DEF", "A_B", "A/B", "---", "A--B", "A-", "A" * 33, "اختبار", "ß", "ＡＢＣ"):
             response = self.client.put(self.base(self.other_exam), {"exam_code": code}, format="json")

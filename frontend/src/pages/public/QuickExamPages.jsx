@@ -99,12 +99,13 @@ function AccessGate({ children }) {
   return children
 }
 
-export function QuickCredentialForm({ t = text => text, busy = false, error = '', onSubmit }) {
+export function QuickCredentialForm({ t = text => text, busy = false, error = '', onSubmit, requiresPin = true, onUsePin }) {
   const [showPin, setShowPin] = useState(false)
   return <form className="quick-exam-form" onSubmit={onSubmit}>
     <label htmlFor="quick-code">{t('Exam Code')}</label><input id="quick-code" name="exam_code" placeholder={t("Exam Code")} aria-describedby={error ? "quick-access-error" : undefined} aria-invalid={Boolean(error)} required autoComplete="off" autoCapitalize="characters" dir="ltr" disabled={busy} />
     <label htmlFor="quick-candidate">{t('Candidate ID')}</label><input id="quick-candidate" name="candidate_id" placeholder={t("Candidate ID")} aria-describedby={error ? "quick-access-error" : undefined} aria-invalid={Boolean(error)} required autoComplete="off" dir="auto" disabled={busy} />
-    <label htmlFor="quick-pin">{t('Access PIN')}</label><div className="quick-exam-pin"><input id="quick-pin" name="pin" type={showPin ? 'text' : 'password'} placeholder={t("Access PIN")} aria-describedby={error ? "quick-access-error" : undefined} aria-invalid={Boolean(error)} required autoComplete="off" dir="ltr" disabled={busy} /><button type="button" aria-controls="quick-pin" aria-pressed={showPin} onClick={() => setShowPin(value => !value)}>{t(showPin ? 'Hide PIN' : 'Show PIN')}</button></div>
+    {requiresPin && <><label htmlFor="quick-pin">{t('Access PIN')}</label><div className="quick-exam-pin"><input id="quick-pin" name="pin" type={showPin ? 'text' : 'password'} placeholder={t("Access PIN")} aria-describedby={error ? "quick-access-error" : undefined} aria-invalid={Boolean(error)} required autoComplete="off" dir="ltr" disabled={busy} /><button type="button" aria-controls="quick-pin" aria-pressed={showPin} onClick={() => setShowPin(value => !value)}>{t(showPin ? 'Hide PIN' : 'Show PIN')}</button></div></>}
+    {onUsePin && <button type="button" className="quick-exam-pin-toggle" disabled={busy} onClick={() => onUsePin(!requiresPin)}>{t(requiresPin ? 'Use exam code and candidate ID only' : 'Use access PIN')}</button>}
     {error && <p id="quick-access-error" role="alert">{error}</p>}<Button type="submit" loading={busy}>{t('Continue')}</Button>
   </form>
 }
@@ -112,13 +113,19 @@ export function QuickCredentialForm({ t = text => text, busy = false, error = ''
 export function QuickEntryPage() {
   const t = useCopy(); const navigate = useNavigate(); const { state } = useLocation()
   const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  const [requiresPin, setRequiresPin] = useState(false)
   async function verify(event) {
     event.preventDefault(); if (busy) return; const form = event.currentTarget; const data = new FormData(form)
     setBusy(true); setError('')
     try {
-      await verifyQuickAccess(apiFetch, { exam_code: String(data.get('exam_code')), candidate_id: String(data.get('candidate_id')), pin: String(data.get('pin')) })
+      await verifyQuickAccess(apiFetch, { exam_code: String(data.get('exam_code')), candidate_id: String(data.get('candidate_id')), ...(requiresPin ? { pin: String(data.get('pin')) } : {}) })
       form.reset(); navigate('/take-exam/instructions')
-    } catch (requestError) { setError(t(quickVerificationError(requestError))) }
+    } catch (requestError) {
+      // A generic 401 reveals no candidate or exam identity. Offer the PIN
+      // field after an unsuccessful two-field attempt, never bypass it.
+      if (!requiresPin && requestError.status === 401) setRequiresPin(true)
+      setError(t(quickVerificationError(requestError)))
+    }
     finally { setBusy(false) }
   }
   return <section className="quick-exam-entry" aria-labelledby="quick-entry-title">
@@ -131,7 +138,7 @@ export function QuickEntryPage() {
     <div className="quick-exam-entry__card">
       <h2>{t('Ready to begin?')}</h2>
       {state?.reverify && <p role="status">{t(state.accessLost ? 'Your examination access is no longer available. It may have been opened elsewhere. Verify your details again to continue.' : expired)}</p>}
-      <QuickCredentialForm t={t} busy={busy} error={error} onSubmit={verify} />
+      <QuickCredentialForm t={t} busy={busy} error={error} onSubmit={verify} requiresPin={requiresPin} onUsePin={value => { setRequiresPin(value); setError('') }} />
     </div>
   </section>
 }

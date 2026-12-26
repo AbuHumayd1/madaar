@@ -80,7 +80,7 @@ def _locked_assessment(assessment_id, institution):
 
 
 @transaction.atomic
-def configure_quick_access(assessment, actor, *, exam_code=UNSET, enabled=UNSET):
+def configure_quick_access(assessment, actor, *, exam_code=UNSET, enabled=UNSET, require_pin=UNSET):
     institution = _institution_barrier(assessment.pk)
     assessment = _locked_assessment(assessment.pk, institution)
     _authorize(actor, assessment)
@@ -104,17 +104,30 @@ def configure_quick_access(assessment, actor, *, exam_code=UNSET, enabled=UNSET)
     if assessment.status == Assessment.Status.ARCHIVED and (created or enabled is True):
         raise ValidationError({"assessment": "Archived assessments cannot enable Quick Exam access."})
     was_enabled = configuration.enabled
+    previous_require_pin = configuration.require_pin
+    if require_pin is not UNSET:
+        if not isinstance(require_pin, bool):
+            raise ValidationError({"require_pin": "Use true or false."})
+        if require_pin != previous_require_pin and not created and (
+            configuration.credentials.exists() or assessment.attempts.exists()
+        ):
+            raise ValidationError({"require_pin": "Access mode cannot change after credentials or attempts exist."})
+        configuration.require_pin = require_pin
     if enabled is not UNSET:
         if not isinstance(enabled, bool):
             raise ValidationError({"enabled": "Use true or false."})
         configuration.enabled = enabled
-    if was_enabled and not configuration.enabled:
+    mode_changed = not created and configuration.require_pin != previous_require_pin
+    if (was_enabled and not configuration.enabled) or mode_changed:
         configuration.session_version += 1
     _save(configuration)
     if created:
         _audit(configuration, actor, "quick_configuration_created")
     elif exam_code is not UNSET:
         _audit(configuration, actor, "quick_configuration_updated")
+    if mode_changed:
+        _invalidate(configuration=configuration)
+        _audit(configuration, actor, "quick_pin_required" if configuration.require_pin else "quick_pin_optional")
     if was_enabled != configuration.enabled:
         if not configuration.enabled:
             _invalidate(configuration=configuration)

@@ -85,7 +85,10 @@ class QuickCredentialView(QuickStaffView):
 
 
 def credential_response(credential, pin, response_status=status.HTTP_200_OK):
-    response = Response({"credential": CredentialReadSerializer(credential).data, "initial_pin": pin}, status=response_status)
+    payload = {"credential": CredentialReadSerializer(credential).data}
+    if credential.configuration.require_pin:
+        payload["initial_pin"] = pin
+    response = Response(payload, status=response_status)
     response["Cache-Control"] = "no-store, private"
     return response
 
@@ -110,13 +113,13 @@ class QuickCredentialBatchView(QuickStaffView):
         configuration, issued = generate_assigned_credentials(self.configuration(assessment), request.user, **serializer.validated_data)
         sheet = io.StringIO(newline="")
         writer = csv.writer(sheet)
-        writer.writerow(["Candidate Name", "Candidate ID", "Exam Code", "PIN", "Exam Title"])
+        writer.writerow(["Candidate Name", "Candidate ID", "Exam Code", *(["PIN"] if configuration.require_pin else []), "Exam Title"])
         def cell(value):
             value = str(value)
             return "'" + value if value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r", "\n")) or value.startswith(("\t", "\r", "\n")) else value
         for candidate, pin in issued:
             writer.writerow([cell(f"{candidate.first_name} {candidate.last_name}".strip()), cell(candidate.candidate_id),
-                             configuration.exam_code, pin, cell(configuration.assessment.title)])
+                             configuration.exam_code, *([pin] if configuration.require_pin else []), cell(configuration.assessment.title)])
         response = HttpResponse("\ufeff" + sheet.getvalue(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = 'attachment; filename="quick-exam-credentials.csv"'
         response["Cache-Control"] = "no-store, private"

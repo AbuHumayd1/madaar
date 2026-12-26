@@ -118,7 +118,7 @@ def audit_session(session, action, **extra):
                            "configuration_id": configuration.pk, "candidate_id": session.credential.candidate_id, **extra})
 
 
-def verify_and_create_session(exam_code, candidate_id, pin):
+def verify_and_create_session(exam_code, candidate_id, pin=None):
     credential = None
     try:
         normalized = normalize_exam_code(exam_code)
@@ -128,14 +128,25 @@ def verify_and_create_session(exam_code, candidate_id, pin):
         credential = QuickExamCredential.objects.select_related("configuration__assessment__institution", "candidate").filter(
             configuration__exam_code=normalized, candidate__candidate_id=candidate_id.strip(),
         ).first()
-    # Always pay the password verification cost, including absent/disabled rows.
-    password_matches = check_password(pin, credential.pin_hash if credential else dummy_password_hash())
-    if not credential or not password_matches or not _credential_valid(credential, timezone.now()):
+    # A missing PIN is accepted only for an explicitly configured PIN-free
+    # exam. Pay the same password-verification cost for unknown credentials
+    # and PIN-free requests so the response does not enumerate candidates.
+    supplied_pin = isinstance(pin, str) and bool(pin)
+    password_matches = check_password(pin if supplied_pin else "", credential.pin_hash if credential else dummy_password_hash())
+    mode_allows_entry = bool(credential and (
+        (supplied_pin and password_matches)
+        or (not supplied_pin and not credential.configuration.require_pin)
+    ))
+    if not credential or not mode_allows_entry or not _credential_valid(credential, timezone.now()):
         raise AuthenticationFailed(INVALID_DETAILS)
     with transaction.atomic():
         locked = _locked_credential(credential.pk)
         now = timezone.now()
-        if not locked or locked.version != credential.version or locked.pin_hash != credential.pin_hash or not _credential_valid(locked, now):
+        if (not locked or locked.version != credential.version or locked.pin_hash != credential.pin_hash
+                or locked.configuration.session_version != credential.configuration.session_version
+                or locked.configuration.require_pin != credential.configuration.require_pin
+                or (not supplied_pin and locked.configuration.require_pin)
+                or not _credential_valid(locked, now)):
             raise AuthenticationFailed(INVALID_DETAILS)
         replaced = QuickExamSession.objects.filter(credential=locked, revoked_at__isnull=True).update(revoked_at=now)
         token = secrets.token_urlsafe(32)

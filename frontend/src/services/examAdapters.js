@@ -27,7 +27,7 @@ export function createExamAdapter(request, { mode = 'portal', onAccessExpired = 
 export async function verifyQuickAccess(request, values) {
   await request('auth/csrf/')
   const response = await request('quick-exam/verify/', { method: 'POST', body: {
-    exam_code: values.exam_code.trim(), candidate_id: values.candidate_id.trim(), pin: values.pin,
+    exam_code: values.exam_code.trim(), candidate_id: values.candidate_id.trim(), ...(values.pin ? { pin: values.pin } : {}),
   } })
   if (response?.verified !== true) throw new Error('Unexpected verification response.')
   return response
