@@ -156,6 +156,40 @@ class CandidateAttemptAPITests(APITestCase):
     def answer(self, attempt, question, option_ids):
         return self.client.put(self.question_url(attempt, question, "answer/"), {"selected_options": option_ids}, format="json")
 
+    def test_start_validation_loads_assessment_question_links_in_one_query(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from .services import _validate_assessment_for_candidate
+
+        with CaptureQueriesContext(connection) as queries:
+            rows = _validate_assessment_for_candidate(
+                self.assessment, self.candidate, timezone.now(),
+            )
+        link_queries = [
+            query["sql"] for query in queries.captured_queries
+            if 'FROM "assessments_assessmentquestion"' in query["sql"]
+        ]
+        self.assertEqual(len(link_queries), 1, link_queries)
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all("assessment_id" not in row.get_deferred_fields() for row in rows))
+
+    def test_snapshot_creation_batches_question_inserts(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        if not connection.features.can_return_rows_from_bulk_insert:
+            self.skipTest("Backend does not return bulk insert primary keys")
+        with CaptureQueriesContext(connection) as queries:
+            attempt = self.begin()
+        inserts = [q["sql"] for q in queries.captured_queries
+                   if 'INSERT INTO "attempts_attemptquestion"' in q["sql"]]
+        self.assertEqual(len(inserts), 1)
+        self.assertEqual(attempt.attempt_questions.count(), 4)
+        for row in attempt.attempt_questions.all():
+            self.assertEqual(
+                set(row.ordered_options.values_list("option_id", flat=True)),
+                set(row.question.options.values_list("pk", flat=True)),
+            )
+
     def test_eligible_candidate_starts(self):
         response = self.start()
         self.assertEqual(response.status_code, 201, response.data)
@@ -424,6 +458,19 @@ class CandidateAttemptAPITests(APITestCase):
         other_option = self.mcq_two.options.first().pk
         self.assertEqual(self.answer(attempt, self.mcq, [other_option]).status_code, 400)
 
+    def test_answer_rejects_option_missing_from_attempt_snapshot_without_overwriting(self):
+        attempt = self.begin()
+        first, second = list(self.mcq.options.values_list("pk", flat=True)[:2])
+        self.assertEqual(self.answer(attempt, self.mcq, [first]).status_code, 200)
+        AttemptQuestionOption.objects.filter(
+            attempt_question__attempt=attempt, attempt_question__question=self.mcq,
+            option_id=second,
+        ).delete()
+        self.assertEqual(self.answer(attempt, self.mcq, [second]).status_code, 400)
+        self.assertEqual(list(AnswerSelection.objects.filter(
+            answer__attempt=attempt, answer__question=self.mcq,
+        ).values_list("option_id", flat=True)), [first])
+
     def test_answer_is_updated_idempotently(self):
         attempt = self.begin()
         first, second = list(self.mcq.options.values_list("pk", flat=True)[:2])
@@ -443,6 +490,25 @@ class CandidateAttemptAPITests(APITestCase):
         attempt = self.begin()
         response = self.client.put(self.question_url(attempt, self.mcq, "answer/"), {"selected_options": [self.mcq.options.first().pk], "answered_at": "2099-01-01T00:00:00Z"}, format="json")
         self.assertEqual(response.status_code, 400)
+
+    def test_navigation_projection_preserves_order_review_and_cleared_answers(self):
+        attempt = self.begin()
+        self.answer(attempt, self.multi, list(self.multi.options.values_list("pk", flat=True)[:2]))
+        self.answer(attempt, self.mcq, [self.mcq.options.first().pk])
+        self.answer(attempt, self.mcq, [])
+        self.assertEqual(self.client.patch(
+            self.question_url(attempt, self.multi, "review/"),
+            {"marked_for_review": True}, format="json",
+        ).status_code, 200)
+        response = self.client.get(f"{self.base}{attempt.pk}/questions/")
+        self.assertEqual(response.status_code, 200)
+        expected = [
+            {"id": row.question_id, "order": row.order,
+             "answered": row.question_id == self.multi.pk,
+             "marked_for_review": row.question_id == self.multi.pk}
+            for row in attempt.attempt_questions.order_by("order")
+        ]
+        self.assertEqual(response.data, expected)
 
     def test_navigation_reports_answered_and_unanswered(self):
         attempt = self.begin()
@@ -473,6 +539,13 @@ class CandidateAttemptAPITests(APITestCase):
         self.assertEqual(data["answered_count"], 1)
         self.assertEqual(data["unanswered_count"], 3)
         self.assertGreater(data["remaining_seconds"], 0)
+
+    def test_unexpired_attempt_check_does_not_open_database_savepoint(self):
+        from .services import expire_attempt
+
+        attempt = self.begin()
+        with self.assertNumQueries(0):
+            self.assertFalse(expire_attempt(attempt, attempt.started_at))
 
     def test_expired_attempt_becomes_expired_on_access(self):
         attempt = self.begin()
@@ -644,6 +717,88 @@ class CandidateAttemptAPITests(APITestCase):
         self.assertFalse(forbidden.intersection(response.data["question"]))
         self.assertEqual(response.data["question"]["question_type"], Question.Type.MULTIPLE_CHOICE)
         self.assertTrue(all(not forbidden.intersection(option) for option in response.data["options"]))
+
+    def test_postgresql_first_answer_and_activity_are_one_atomic_write(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL dependent answer write")
+        attempt = self.begin()
+        selected = list(self.multi.options.order_by("pk").values_list("pk", flat=True)[:2])
+        before = attempt.last_activity_at
+        with CaptureQueriesContext(connection) as captured:
+            response = self.answer(attempt, self.multi, selected)
+        self.assertEqual(response.status_code, 200, response.data)
+        writes = [row["sql"] for row in captured if "WITH saved_answer AS" in row["sql"]]
+        self.assertEqual(len(writes), 1)
+        self.assertIn("saved_choices AS", writes[0])
+        answer = Answer.objects.get(attempt=attempt, question=self.multi)
+        self.assertEqual(list(answer.selections.order_by("option_id").values_list("option_id", flat=True)), selected)
+        attempt.refresh_from_db()
+        self.assertGreaterEqual(attempt.last_activity_at, before)
+        self.assertEqual(attempt.last_activity_at, answer.answered_at)
+        # A subsequent legitimate edit still uses the original replace path.
+        self.assertEqual(self.answer(attempt, self.multi, selected[1:]).status_code, 200)
+        self.assertEqual(list(answer.selections.values_list("option_id", flat=True)), selected[1:])
+        self.assertEqual(self.answer(attempt, self.multi, []).status_code, 200)
+        self.assertFalse(Answer.objects.filter(pk=answer.pk).exists())
+
+    def test_postgresql_first_answer_write_rolls_back_on_foreign_key_failure(self):
+        from django.db import connection, IntegrityError, transaction
+        from django.db.models import Max
+        from .views import _insert_first_answer
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL dependent answer write")
+        attempt = self.begin()
+        before = attempt.last_activity_at
+        absent_option = QuestionOption.objects.aggregate(max_id=Max("pk"))["max_id"] + 100
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                locked = Attempt.objects.select_for_update().get(pk=attempt.pk)
+                _insert_first_answer(locked, self.mcq.pk, [absent_option], timezone.now())
+                # Django's deferred PostgreSQL foreign keys are checked at the
+                # transaction boundary. Force that check inside this savepoint.
+                connection.check_constraints()
+        self.assertFalse(Answer.objects.filter(attempt=attempt, question=self.mcq).exists())
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.last_activity_at, before)
+
+    def test_postgresql_question_projection_preserves_exact_candidate_contract(self):
+        from django.db import connection
+        from .serializers import CandidateExamQuestionSerializer
+        from .views import _candidate_question_projection
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL array projection")
+        attempt = self.begin()
+        chosen = self.multi.options.order_by("pk").values_list("pk", flat=True)[:2]
+        self.assertEqual(self.answer(attempt, self.multi, list(chosen)).status_code, 200)
+        row = AttemptQuestion.objects.get(attempt=attempt, question=self.multi)
+        row.marked_for_review = True
+        row.save(update_fields=("marked_for_review",))
+        expected = CandidateExamQuestionSerializer(row).data
+        with self.assertNumQueries(1):
+            actual = _candidate_question_projection(attempt, self.multi.pk)
+        self.assertEqual(actual, expected)
+        response = self.client.get(self.question_url(attempt, self.multi))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, expected)
+        self.assertEqual(actual["selected_options"], list(chosen))
+        self.assertTrue(actual["marked_for_review"])
+
+    def test_candidate_summary_projection_preserves_generic_serializer_contract(self):
+        from rest_framework import serializers
+        from unittest.mock import patch
+        from .serializers import CandidateAttemptSerializer
+        attempt = self.begin()
+        self.assertEqual(self.answer(attempt, self.mcq, [self.mcq.options.first().pk]).status_code, 200)
+        now = timezone.now()
+        with patch("django.utils.timezone.now", return_value=now):
+            expected = serializers.ModelSerializer.to_representation(CandidateAttemptSerializer(attempt), attempt)
+            self.assertEqual(CandidateAttemptSerializer(attempt).data, expected)
+        self.assertEqual(expected["answered_count"], 1)
+        self.assertEqual(expected["unanswered_count"], 3)
+        with self.assertNumQueries(1):
+            self.assertEqual(CandidateAttemptSerializer(attempt)._counts(attempt), (4, 1, 0))
 
     def test_candidate_navigation_and_summary_contain_no_result_fields(self):
         attempt = self.begin()

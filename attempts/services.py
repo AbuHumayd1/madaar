@@ -1,10 +1,11 @@
 import secrets
+from collections import defaultdict, namedtuple
 from config.benchmark_observability import observe_service
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Count, Max, Prefetch
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 
@@ -13,10 +14,10 @@ from audit.models import AuditEvent
 from audit.services import record_event
 from candidates.models import Candidate
 from institutions.models import Institution
-from questions.models import Question
+from questions.models import Question, QuestionOption
 from .models import Attempt, AttemptGradingJob, AttemptQuestion, AttemptQuestionOption
 from .access import ExamAccessContext, validate_quick_context, validate_quick_read_context
-from .locking import locked_get, shared_row
+from .locking import candidate_execution_lock, locked_get, shared_row
 from .tenancy import (
     active_group_ids_for_candidate, assessment_window_state, candidates_for_user,
 )
@@ -68,6 +69,17 @@ def assessment_unavailability_reason(error):
     return code if isinstance(code, str) and code in AVAILABILITY_MESSAGES else "not_ready"
 
 
+AllocationOption = namedtuple("AllocationOption", ("pk", "is_correct", "order"))
+
+
+def _allocation_options(row):
+    # Quick start uses narrow immutable allocation facts; portal/preloaded
+    # callers still use their existing model prefetch without extra queries.
+    if hasattr(row, "_allocation_options"):
+        return row._allocation_options
+    return list(row.question.options.all())
+
+
 def _validate_assessment_for_candidate(
     assessment, candidate, now, *, check_window=True, question_rows=None,
     eligible_group_ids=None, access_mode="portal",
@@ -94,9 +106,34 @@ def _validate_assessment_for_candidate(
 
     rows = question_rows
     if rows is None:
-        rows = list(assessment.assessment_questions.select_related("question").prefetch_related(
-            "question__options",
-        ).order_by("order", "id"))
+        # Snapshot creation needs identifiers, ordering, marks and validation
+        # fields only; do not repeatedly hydrate question text, explanations,
+        # metadata or option text for every candidate in a start burst.
+        queryset = assessment.assessment_questions.select_related("question").only(
+            # Include the reverse-manager FK: deferring assessment_id causes
+            # Django to fetch it separately for every AssessmentQuestion.
+            "id", "assessment_id", "question_id", "order", "marks", "question__id",
+            "question__institution_id", "question__subject_id",
+            "question__question_type", "question__status", "question__content_locked",
+        ).order_by("order", "id")
+        if access_mode == "quick":
+            rows = list(queryset)
+            # Every start/recovery eligibility check rereads the actual
+            # immutable options. Project exactly the validation and allocation
+            # fields rather than constructing hundreds of option model objects
+            # and reverse-manager QuerySets per candidate.
+            grouped = defaultdict(list)
+            for option_id, question_id, correct, order in QuestionOption.objects.filter(
+                    question_id__in=[row.question_id for row in rows]).values_list(
+                        "pk", "question_id", "is_correct", "order").order_by("question_id", "order", "pk"):
+                grouped[question_id].append(AllocationOption(option_id, correct, order))
+            for row in rows:
+                row._allocation_options = grouped[row.question_id]
+        else:
+            rows = list(queryset.prefetch_related(Prefetch(
+                "question__options",
+                queryset=QuestionOption.objects.only("id", "question_id", "is_correct", "order"),
+            )))
     specs = [{"question": row.question, "order": row.order, "marks": row.marks} for row in rows]
     try:
         assessment.validate_configuration(question_specs=specs, require_questions=True)
@@ -108,7 +145,7 @@ def _validate_assessment_for_candidate(
         question = row.question
         if not question.is_deliverable_revision:
             raise ValidationError({"questions": "Every delivered question must be an approved immutable revision."})
-        options = list(question.options.all())
+        options = _allocation_options(row)
         correct = sum(option.is_correct for option in options)
         if question.question_type == Question.Type.MULTIPLE_CHOICE and (len(options) < 2 or correct != 1):
             raise ValidationError({"questions": f"Question {question.pk} is not a valid multiple-choice question."})
@@ -173,11 +210,13 @@ def start_access_attempt(context, *, now=None):
                 rows = _validate_assessment_for_candidate(assessment, candidate, now, access_mode=context.access_mode)
             # Quick revisions/options are immutable once deliverable. The shared
             # Assessment barrier prevents configuration changes while copying them.
-            used = Attempt.objects.filter(candidate=candidate, assessment=assessment).count()
-            if used >= assessment.attempt_limit:
+            history = Attempt.objects.filter(candidate=candidate, assessment=assessment).aggregate(
+                used=Count("pk"), last=Max("attempt_number"),
+            )
+            if history["used"] >= assessment.attempt_limit:
                 # Return normally so any expiry transition made above is committed.
                 return None, False
-            previous = Attempt.objects.filter(candidate=candidate, assessment=assessment).aggregate(last=Max("attempt_number"))["last"] or 0
+            previous = history["last"] or 0
             attempt = Attempt.objects.create(
                 institution=assessment.institution, assessment=assessment, candidate=candidate,
                 attempt_number=previous + 1, status=Attempt.Status.IN_PROGRESS,
@@ -185,22 +224,33 @@ def start_access_attempt(context, *, now=None):
                 pass_mark_snapshot=assessment.pass_mark,
             )
             order_rows = list(rows)
+            rng = secrets.SystemRandom()
             if assessment.randomize_questions:
-                secrets.SystemRandom().shuffle(order_rows)
+                rng.shuffle(order_rows)
+            # These snapshot models have no custom save hooks. Bulk insert on
+            # backends that return generated PKs, retaining the portable fallback.
+            question_snapshots = [
+                AttemptQuestion(attempt_id=attempt.pk, question_id=row.question_id, order=position,
+                                marks_available=row.marks)
+                for position, row in enumerate(order_rows, start=1)
+            ]
+            from django.db import connections
+            if connections[attempt._state.db].features.can_return_rows_from_bulk_insert:
+                AttemptQuestion.objects.bulk_create(question_snapshots)
+            else:
+                for snapshot in question_snapshots:
+                    snapshot.save(force_insert=True)
             option_snapshots = []
-            for position, assessment_question in enumerate(order_rows, start=1):
-                attempt_question = AttemptQuestion.objects.create(
-                    attempt=attempt, question=assessment_question.question, order=position,
-                    marks_available=assessment_question.marks,
-                )
-                options = sorted(assessment_question.question.options.all(), key=lambda option: (option.order, option.pk))
+            for attempt_question, assessment_question in zip(question_snapshots, order_rows):
+                options = sorted(_allocation_options(assessment_question), key=lambda option: (option.order, option.pk))
                 if assessment.randomize_options:
-                    secrets.SystemRandom().shuffle(options)
+                    rng.shuffle(options)
                 option_snapshots.extend([
-                    AttemptQuestionOption(attempt_question=attempt_question, option=option, order=position)
+                    AttemptQuestionOption(attempt_question_id=attempt_question.pk, option_id=option.pk, order=position)
                     for position, option in enumerate(options, start=1)
                 ])
             AttemptQuestionOption.objects.bulk_create(option_snapshots)
+            attempt._created_question_count = len(question_snapshots)
             record_event(institution=assessment.institution, actor=user, event_type=AuditEvent.Type.ATTEMPT_STARTED, resource=attempt,
                          metadata={"assessment_id": assessment.pk})
             return attempt, True
@@ -327,11 +377,17 @@ def defer_attempt(attempt_or_id, *, reason, now=None, actor=None, metadata=None,
     return closed, changed
 
 
-@transaction.atomic
 def expire_attempt(attempt, now=None, *, actor=None):
     now = now or timezone.now()
     if attempt.status == Attempt.Status.IN_PROGRESS and now < attempt.expires_at:
+        # The normal answer/review path holds the attempt lock already.
+        # No database access or savepoint is needed for an unexpired row.
         return False
+    return _expire_or_repair_attempt(attempt, now, actor=actor)
+
+
+@transaction.atomic
+def _expire_or_repair_attempt(attempt, now, *, actor=None):
     if attempt.status == Attempt.Status.IN_PROGRESS:
         locked, newly_expired = defer_attempt(
             attempt, reason=CompletionReason.TIME_EXPIRED, now=now, actor=actor,
@@ -370,7 +426,7 @@ def lock_access_attempt(context, attempt_id):
     else:
         # Portal access also keeps live authorization stable after narrowing joins.
         shared_row(Institution, context.institution.pk)
-        Candidate.objects.select_for_update().get(pk=context.candidate.pk)
+        candidate_execution_lock(Candidate.objects.all()).get(pk=context.candidate.pk)
         shared_row(Assessment, context.assessment.pk)
     filters = dict(pk=attempt_id, candidate_id=context.candidate.pk, assessment_id=context.assessment.pk,
                    institution_id=context.institution.pk, candidate__status=Candidate.Status.ACTIVE,
@@ -380,6 +436,12 @@ def lock_access_attempt(context, attempt_id):
         filters["assessment__candidate_access__in"] = (Assessment.CandidateAccess.ASSIGNED_GROUP, Assessment.CandidateAccess.SPECIFIC_CANDIDATES)
         filters["assessment__quick_configuration__isnull"] = True
     try:
+        if context.access_mode == "quick":
+            # Lifecycle locks above already resolved the live graph. Avoid
+            # hydrating the identical assessment/candidate/institution again.
+            attempt = locked_get(Attempt.objects.all(), **filters)
+            attempt.assessment, attempt.candidate, attempt.institution = context.assessment, context.candidate, context.institution
+            return attempt
         return locked_get(Attempt.objects.select_related("assessment", "candidate", "institution"), **filters)
     except Attempt.DoesNotExist:
         raise NotFound()
@@ -387,19 +449,34 @@ def lock_access_attempt(context, attempt_id):
 
 def _quick_owned_attempt(context, attempt_id):
     try:
-        return Attempt.objects.select_related("assessment", "candidate", "institution").get(
+        # The immediately preceding committed session read already fetched
+        # the related objects. Keep the ownership/active predicates on this
+        # statement, but do not hydrate the same graph for a fourth time.
+        attempt = Attempt.objects.get(
             pk=attempt_id, candidate_id=context.candidate.pk,
             assessment_id=context.assessment.pk, institution_id=context.institution.pk,
             candidate__status=Candidate.Status.ACTIVE, institution__is_active=True,
         )
+        attempt.assessment, attempt.candidate, attempt.institution = context.assessment, context.candidate, context.institution
+        return attempt
     except Attempt.DoesNotExist:
         raise NotFound()
 
 
 def read_access_attempt(context, attempt_id):
     """Committed Quick reads; genuine repairs retain the writer protocol."""
-    context = validate_quick_read_context(context)
-    attempt = _quick_owned_attempt(context, attempt_id)
+    if connection.vendor == "postgresql":
+        context = validate_quick_read_context(context, attempt_id=attempt_id, include_attempt=True)
+        snapshot = context.quick_session._attempt_snapshot
+        fields = Attempt._meta.concrete_fields
+        # This model is used only for preparing the response. The legacy
+        # expiry/terminal repair below still obtains a real locked fresh row.
+        attempt = Attempt.from_db(connection.alias, [field.attname for field in fields],
+                                   [field.to_python(snapshot[field.attname]) for field in fields])
+        attempt.assessment, attempt.candidate, attempt.institution = context.assessment, context.candidate, context.institution
+    else:
+        context = validate_quick_read_context(context)
+        attempt = _quick_owned_attempt(context, attempt_id)
     if attempt.status not in (Attempt.Status.IN_PROGRESS, Attempt.Status.SUBMITTED, Attempt.Status.EXPIRED):
         raise AttemptConflict("Only an in-progress attempt can be finalized.")
     terminal = attempt.status in (Attempt.Status.SUBMITTED, Attempt.Status.EXPIRED)
@@ -420,13 +497,14 @@ def read_access_attempt(context, attempt_id):
     return attempt
 
 
-def recheck_access_attempt(context, attempt_id):
-    """Authorization linearizes here, after eager response preparation."""
-    context = validate_quick_read_context(context)
-    attempt = _quick_owned_attempt(context, attempt_id)
-    # resolve_session preserves the existing delivery-mode eligibility policy;
-    # attempt snapshots retain resume-before-window/workflow semantics.
-    return context, attempt
+def recheck_access_attempt(context, attempt_id, *, question_id=None):
+    """Authorization linearizes here, after eager response preparation.
+
+    One statement rechecks the session, candidate eligibility, exact attempt
+    tenant/ownership and optional question membership. No request-time trust,
+    cross-request cache, or application-level lock is substituted.
+    """
+    return validate_quick_read_context(context, attempt_id=attempt_id, question_id=question_id)
 
 
 def mark_question_for_review(attempt, question, marked, now=None):

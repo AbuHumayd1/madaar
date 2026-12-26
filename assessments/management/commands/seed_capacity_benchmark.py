@@ -41,8 +41,24 @@ SUBJECT_CODE = "MADAAR-CAPACITY-V1"
 SUBJECT_NAME = "Synthetic Capacity Workload"
 TOPIC_NAME = "Synthetic Objective Questions"
 PREFIX = "Madaar Capacity V1"
-PRODUCTION_HOSTS = {"madaar.pages.dev", "madaar-production.example.invalid"}
+PRODUCTION_HOSTS = {"madaar.pages.dev", "madaar-api.onrender.com", "madaar-production.example.invalid"}
 COHORTS = (10, 50, 100)
+CI_SCALED_COHORTS = (500, 1000, 2500, 5000)
+
+
+def allowed_cohorts():
+    # The existing hosted/staging and development ceilings remain unchanged.
+    # Larger fixtures are permitted only by the dedicated disposable CI module.
+    db = settings.DATABASES["default"]
+    if (getattr(settings, "SETTINGS_MODULE", "") == "benchmarks.ci_capacity_settings"
+            and os.getenv("GITHUB_ACTIONS") == "true"
+            and os.getenv("GITHUB_REPOSITORY", "").casefold() == "abuhumayd1/madaar"
+            and os.getenv("MADAAR_CI_SCALED_CAPACITY") == "1"
+            and str(db.get("HOST")) == "127.0.0.1"
+            and str(db.get("NAME")) == "madaar_capacity_ci"):
+        return COHORTS + CI_SCALED_COHORTS
+    return COHORTS
+
 
 
 def safety_guard():
@@ -133,14 +149,14 @@ class Command(BaseCommand):
     help = "Create isolated synthetic Quick Exam capacity data and a private PIN manifest. Never starts attempts."
 
     def add_arguments(self, parser):
-        parser.add_argument("--cohort-size", required=True, type=int, choices=COHORTS)
+        parser.add_argument("--cohort-size", required=True, type=int, choices=allowed_cohorts())
         parser.add_argument("--reset", action="store_true",
                             help="Explicitly retire this cohort's previous Quick access and create a fresh generation; history is retained.")
 
     def handle(self, *args, **options):
         cohort = options["cohort_size"]
-        if type(cohort) is not int or cohort not in COHORTS:
-            raise CommandError("Supported cohorts are 10, 50 and 100.")
+        if type(cohort) is not int or cohort not in allowed_cohorts():
+            raise CommandError("Cohort is outside the permitted environment-specific limits.")
         safety_guard()
         staged, registered = None, False
         try:

@@ -7,16 +7,18 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Subquery, TextField
+from django.db.models.functions import Cast, JSONObject
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 
 from attempts.access import ExamAccessContext
-from attempts.locking import shared_row
+from attempts.locking import candidate_execution_lock, shared_row
 from institutions.models import Institution
 from audit.models import AuditEvent
 from audit.services import record_event
 from candidates.models import Candidate
-from .models import Assessment, QuickExamConfiguration, QuickExamCredential, QuickExamSession
+from .models import Assessment, AssessmentCandidate, QuickExamConfiguration, QuickExamCredential, QuickExamSession
 from .quick_models import normalize_exam_code
 from .quick_services import _credential_valid
 
@@ -44,7 +46,7 @@ def _context(session):
 
 def _session_valid(session, now):
     return (session.revoked_at is None and now < session.expires_at
-            and _credential_valid(session.credential, now)
+            and _credential_valid(session.credential, now, assigned=getattr(session, "_assigned_candidate", None))
             and session.credential_version == session.credential.version
             and session.configuration_version == session.credential.configuration.session_version)
 
@@ -57,7 +59,7 @@ def _locked_credential(credential_id):
     # Shared reads block invalidating writers without serializing independent candidates.
     try:
         institution = shared_row(Institution, identity["configuration__assessment__institution_id"])
-        candidate = Candidate.objects.select_for_update().filter(pk=identity["candidate_id"]).first()
+        candidate = candidate_execution_lock(Candidate.objects.all()).filter(pk=identity["candidate_id"]).first()
         assessment = shared_row(Assessment, identity["configuration__assessment_id"])
         if assessment.institution_id != institution.pk:
             return None
@@ -75,23 +77,208 @@ def _locked_credential(credential_id):
     return credential
 
 
-@transaction.atomic
-def resolve_session(*, token=None, session_id=None, lock=False):
+# The non-locking identity projection must include every field used by
+# _session_valid/_credential_valid. Mutation paths resolve and lock full rows.
+READ_IDENTITY_FIELDS = (
+    "id", "credential_id", "revoked_at", "expires_at", "credential_version", "configuration_version",
+    "credential__id", "credential__candidate_id", "credential__configuration_id",
+    "credential__active", "credential__revoked_at", "credential__expires_at", "credential__version",
+    "credential__candidate__id", "credential__candidate__status", "credential__candidate__institution_id",
+    "credential__configuration__id", "credential__configuration__enabled",
+    "credential__configuration__session_version", "credential__configuration__assessment_id",
+    "credential__configuration__assessment__id", "credential__configuration__assessment__candidate_access",
+    "credential__configuration__assessment__institution_id",
+    "credential__configuration__assessment__show_score_immediately",
+    "credential__configuration__assessment__institution__id",
+    "credential__configuration__assessment__institution__is_active",
+)
+ATTEMPT_VIEW_FIELDS = (
+    "credential__configuration__assessment__title",
+    "credential__configuration__assessment__assessment_type",
+    "credential__configuration__assessment__duration_minutes",
+)
+
+
+def resolve_session(*, token=None, session_id=None, lock=False, identity_only=False):
+    if lock:
+        with transaction.atomic():
+            return _resolve_session(token=token, session_id=session_id, lock=True)
+    # Non-locking authentication now obtains all eligibility evidence in one
+    # statement. No transaction round trip or cached authorization is needed.
+    return _resolve_session(token=token, session_id=session_id, lock=False, identity_only=identity_only)
+
+
+def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=None, include_attempt=False):
+    """Internal read path: a fresh autocommit statement or durable read boundary."""
+    database = transaction.get_connection()
+    if not database.in_atomic_block and not database.get_autocommit():
+        raise transaction.TransactionManagementError("A committed read boundary is required.")
+    if database.vendor == "postgresql" and attempt_id is not None and not include_attempt:
+        # The final authorization statement is executed for every candidate
+        # question and navigation read. Reuse only its SQL text, retaining
+        # the same fresh snapshot, deferred identity fields and validity check.
+        return _postgresql_final_read_session(database, session_id, attempt_id, question_id)
+    return _resolve_session(session_id=session_id, lock=False, attempt_id=attempt_id, question_id=question_id, include_attempt=include_attempt)
+
+
+# Exact equivalent of READ_IDENTITY_FIELDS for the final read projection.
+# Preserve deferred fields and the shared validity predicate; no data cache.
+_FINAL_READ_FIELDS = (
+    ("s", QuickExamSession, ("id", "credential_id", "revoked_at", "expires_at",
+                             "credential_version", "configuration_version")),
+    ("c", QuickExamCredential, ("id", "candidate_id", "configuration_id", "active",
+                                "revoked_at", "expires_at", "version")),
+    ("candidate", Candidate, ("id", "status", "institution_id")),
+    ("config", QuickExamConfiguration, ("id", "enabled", "session_version", "assessment_id")),
+    ("exam", Assessment, ("id", "candidate_access", "institution_id", "show_score_immediately")),
+    ("institution", Institution, ("id", "is_active")),
+)
+
+
+# Model.from_db expects the selected values in model concrete-field order
+# when materializing deferred instances, not arbitrary SELECT field order.
+_FINAL_READ_MODELS = tuple(
+    (alias, model, tuple(field.attname for field in model._meta.concrete_fields if field.attname in names))
+    for alias, model, names in _FINAL_READ_FIELDS
+)
+if any(set(actual) != set(expected) for (_, _, actual), (_, _, expected)
+       in zip(_FINAL_READ_MODELS, _FINAL_READ_FIELDS)):
+    raise RuntimeError("Final committed read field projection does not match model metadata.")
+
+
+@lru_cache(maxsize=2)
+def _final_read_sql(with_question):
+    from django.db import connection
+    from attempts.models import Attempt, AttemptQuestion
+    quote = connection.ops.quote_name
+    table = lambda model: quote(model._meta.db_table)
+    projection = ", ".join(
+        f"{alias}.{quote(model._meta.get_field(name).column)}"
+        for alias, model, fields in _FINAL_READ_MODELS for name in fields
+    )
+    owned = """
+        a.id = %s AND a.candidate_id = c.candidate_id
+        AND a.assessment_id = config.assessment_id
+        AND a.institution_id = exam.institution_id
+        AND candidate.status = %s AND institution.is_active
+    """
+    question = f""", EXISTS (
+        SELECT 1 FROM {table(Attempt)} a
+        JOIN {table(AttemptQuestion)} aq ON aq.attempt_id = a.id
+        WHERE {owned} AND aq.question_id = %s
+    )""" if with_question else ""
+    return f"""
+        SELECT {projection},
+            EXISTS (SELECT 1 FROM {table(AssessmentCandidate)} ac
+                    WHERE ac.assessment_id = config.assessment_id
+                    AND ac.candidate_id = c.candidate_id),
+            EXISTS (SELECT 1 FROM {table(Attempt)} a WHERE {owned})
+            {question}
+        FROM {table(QuickExamSession)} s
+        JOIN {table(QuickExamCredential)} c ON c.id = s.credential_id
+        JOIN {table(Candidate)} candidate ON candidate.id = c.candidate_id
+        JOIN {table(QuickExamConfiguration)} config ON config.id = c.configuration_id
+        JOIN {table(Assessment)} exam ON exam.id = config.assessment_id
+        JOIN {table(Institution)} institution ON institution.id = exam.institution_id
+        WHERE s.id = %s
+    """
+
+
+def _postgresql_final_read_session(database, session_id, attempt_id, question_id):
+    params = [attempt_id, Candidate.Status.ACTIVE]
+    if question_id is not None:
+        params += [attempt_id, Candidate.Status.ACTIVE, question_id]
+    params.append(session_id)
+    with database.cursor() as cursor:
+        cursor.execute(_final_read_sql(question_id is not None), params)
+        row = cursor.fetchone()
+    if row is None:
+        raise AuthenticationFailed(INVALID_SESSION)
+    offset, instances = 0, []
+    for _, model, fields in _FINAL_READ_MODELS:
+        end = offset + len(fields)
+        # The same deferred Django model fields are loaded as the previous
+        # select_related/only projection; absent fields are not defaulted.
+        instances.append(model.from_db(database.alias, fields, row[offset:end]))
+        offset = end
+    session, credential, candidate, configuration, assessment, institution = instances
+    session.credential = credential
+    credential.candidate = candidate
+    credential.configuration = configuration
+    configuration.assessment = assessment
+    assessment.institution = institution
+    session._assigned_candidate, session._owned_attempt = row[offset:offset + 2]
+    if question_id is not None:
+        session._owned_question = row[offset + 2]
+    # A single common predicate for both ORM and optimized paths. The caller
+    # still verifies the original identity, exact attempt/question ownership.
+    if not _session_valid(session, timezone.now()):
+        raise AuthenticationFailed(INVALID_SESSION)
+    return _context(session)
+
+
+def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None, include_attempt=False, identity_only=False):
     if token is not None:
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
             raise AuthenticationFailed(INVALID_SESSION)
         filters = {"token_digest": token_digest(token)}
     else:
         filters = {"pk": session_id}
-    session = QuickExamSession.objects.select_related("credential__configuration__assessment__institution", "credential__candidate").filter(**filters).first()
-    if session and lock:
-        credential = _locked_credential(session.credential_id)
+    if lock:
+        # Only the credential identity is needed before acquiring lifecycle
+        # locks. Never hydrate a stale session/credential graph and discard it.
+        credential_id = QuickExamSession.objects.filter(**filters).values_list("credential_id", flat=True).first()
+        if credential_id is None:
+            raise AuthenticationFailed(INVALID_SESSION)
+        credential = _locked_credential(credential_id)
         session = QuickExamSession.objects.select_for_update().filter(**filters).first()
-        if not credential or not session:
+        if not credential or not session or session.credential_id != credential.pk:
             raise AuthenticationFailed(INVALID_SESSION)
         session.credential = credential
+    else:
+        # Eligibility, session versions and optional final attempt/individual
+        # question ownership share the SAME committed database snapshot.
+        assigned = AssessmentCandidate.objects.filter(
+            assessment_id=OuterRef("credential__configuration__assessment_id"),
+            candidate_id=OuterRef("credential__candidate_id"),
+        )
+        queryset = QuickExamSession.objects.select_related(
+            "credential__configuration__assessment__institution", "credential__candidate",
+        ).annotate(_assigned_candidate=Exists(assigned))
+        if identity_only:
+            queryset = queryset.only(*READ_IDENTITY_FIELDS)
+        if attempt_id is not None:
+            from attempts.models import Attempt
+            owned = Attempt.objects.filter(
+                pk=attempt_id, candidate_id=OuterRef("credential__candidate_id"),
+                assessment_id=OuterRef("credential__configuration__assessment_id"),
+                institution_id=OuterRef("credential__configuration__assessment__institution_id"),
+                candidate__status=Candidate.Status.ACTIVE, institution__is_active=True,
+            )
+            if include_attempt:
+                # Initial committed read: fetch the owned attempt's exact
+                # persisted fields in the same statement as fresh session
+                # eligibility. Text casts retain datetime/decimal precision
+                # when reconstructing a read-only Django model.
+                payload = {
+                    field.attname: Cast(F(field.attname), TextField()) if field.get_internal_type() in {"DateTimeField", "DecimalField"}
+                    else F(field.attname) for field in Attempt._meta.concrete_fields
+                }
+                queryset = queryset.annotate(_attempt_snapshot=Subquery(
+                    owned.order_by().annotate(_payload=JSONObject(**payload)).values("_payload")[:1]
+                )).only(*READ_IDENTITY_FIELDS, *ATTEMPT_VIEW_FIELDS)
+            else:
+                # Final authorization uses the very same validity predicate
+                # and ownership evidence, but never reads secret PIN hashes
+                # or unrelated candidate/assessment model fields.
+                queryset = queryset.annotate(_owned_attempt=Exists(owned)).only(*READ_IDENTITY_FIELDS)
+            if question_id is not None:
+                queryset = queryset.annotate(_owned_question=Exists(owned.filter(attempt_questions__question_id=question_id)))
+        session = queryset.filter(**filters).first()
     if not session or not _session_valid(session, timezone.now()):
         raise AuthenticationFailed(INVALID_SESSION)
+    if include_attempt:
+        session._owned_attempt = session._attempt_snapshot is not None
     return _context(session)
 
 

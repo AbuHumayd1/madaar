@@ -1,0 +1,240 @@
+name: Madaar isolated HTTP capacity baseline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'benchmarks/**'
+      - '.github/workflows/isolated-http-capacity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madaar-capacity-scaled-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: madaar_capacity_ci
+          POSTGRES_USER: madaar_capacity_ci
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U madaar_capacity_ci -d madaar_capacity_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: benchmarks.ci_capacity_settings
+      DATABASE_URL: postgresql://madaar_capacity_ci:ci-only@127.0.0.1:5432/madaar_capacity_ci
+      DJANGO_SECRET_KEY: isolated-ci-synthetic-only-not-a-production-key
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+      MADAAR_ENVIRONMENT: development
+      MADAAR_PAYSTACK_MODE: test
+      MADAAR_PUBLIC_REGISTRATION_ENABLED: "False"
+      MADAAR_PUBLIC_WORKSPACE_CREATION_ENABLED: "False"
+      MADAAR_CAPACITY_FIXTURES_ALLOWED: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt aiohttp==3.14.5
+      - run: python -m unittest discover -s benchmarks -p test_quick_exam_capacity.py
+      - run: python -m unittest benchmarks.ci_scaled_capacity_checks
+      - run: >-
+          python manage.py test
+          attempts.test_candidate_execution_lock
+          attempts.tests.CandidateAttemptAPITests.test_snapshot_creation_batches_question_inserts
+          attempts.tests.CandidateAttemptAPITests.test_navigation_projection_preserves_order_review_and_cleared_answers
+          attempts.tests.CandidateAttemptAPITests.test_postgresql_first_answer_and_activity_are_one_atomic_write
+          attempts.tests.CandidateAttemptAPITests.test_postgresql_first_answer_write_rolls_back_on_foreign_key_failure
+          attempts.tests.CandidateAttemptAPITests.test_postgresql_question_projection_preserves_exact_candidate_contract
+          attempts.test_async_grading.AsyncGradingTests.test_summary_counts_use_one_query_and_reconcile
+          assessments.test_quick_sessions.QuickSessionTests.test_postgresql_committed_attempt_projection_is_one_select_and_exact
+          assessments.test_quick_sessions.QuickSessionTests.test_postgresql_final_projection_matches_orm_identity_and_eligibility
+          assessments.test_quick_sessions.QuickSessionTests.test_final_read_recheck_uses_one_select_and_rejects_missing_scope
+          assessments.test_quick_sessions.QuickSessionTests.test_cap5_stale_request_context_cannot_read_after_committed_invalidation
+          assessments.test_quick_concurrency.QuickExecutionLockTests.test_cap5_autocommit_projections_are_fresh_without_transaction_roundtrips
+          assessments.test_quick_concurrency.QuickExecutionLockTests.test_cap5_read_boundary_refuses_an_outer_production_transaction
+          --noinput
+      - run: python manage.py migrate --noinput
+      - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
+      - name: Benchmark synthetic 100-question exams over loopback
+        run: |
+          set -euo pipefail
+          umask 077
+          source benchmarks/ci_routed_http.sh
+          start_routed_http
+          celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
+          worker=$!
+          capacity_client=
+          monitor=
+          trap 'kill "$worker" "${monitor:-}" "${capacity_client:-}" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
+          python -m benchmarks.ci_capacity &
+          capacity_client=$!
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" --load-generator "$capacity_client" --grading-worker "$worker" --proxy "$proxy_server" &
+          monitor=$!
+          wait "$capacity_client"
+          kill -0 "$monitor" || { echo "Resource monitor exited before the workload completed" >&2; exit 1; }
+
+  browser-navigation:
+    # Playwright 1.51 supports this standard GitHub-hosted runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: madaar_capacity_ci
+          POSTGRES_USER: madaar_capacity_ci
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U madaar_capacity_ci -d madaar_capacity_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: benchmarks.ci_capacity_settings
+      DATABASE_URL: postgresql://madaar_capacity_ci:ci-only@127.0.0.1:5432/madaar_capacity_ci
+      DJANGO_SECRET_KEY: isolated-ci-synthetic-only-not-a-production-key
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+      MADAAR_ENVIRONMENT: development
+      MADAAR_PAYSTACK_MODE: test
+      MADAAR_PUBLIC_REGISTRATION_ENABLED: "False"
+      MADAAR_PUBLIC_WORKSPACE_CREATION_ENABLED: "False"
+      MADAAR_CAPACITY_FIXTURES_ALLOWED: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: npm ci --prefix frontend
+      - run: python manage.py migrate --noinput
+      - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
+      - name: Real browser navigation against disposable HTTP backend
+        run: |
+          set -euo pipefail
+          umask 077
+          python manage.py seed_capacity_benchmark --cohort-size 10 --verbosity 0
+          source benchmarks/ci_routed_http.sh
+          start_routed_http
+          DJANGO_PROXY_TARGET=http://127.0.0.1:8765 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 >/tmp/madaar-browser-vite.log 2>&1 &
+          vite=$!
+          trap 'kill "$vite" 2>/dev/null || true; stop_routed_http; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-browser-vite.log' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:5173/ >/dev/null
+          python -m benchmarks.ci_browser_navigation
+
+  scaled-capacity:
+    # The identical routed topology must first pass 10, 50 and 100 actual
+    # candidates and a real browser check. A failure blocks larger cohorts.
+    needs: [isolated-capacity, browser-navigation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: madaar_capacity_ci
+          POSTGRES_USER: madaar_capacity_ci
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U madaar_capacity_ci -d madaar_capacity_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: benchmarks.ci_capacity_settings
+      DATABASE_URL: postgresql://madaar_capacity_ci:ci-only@127.0.0.1:5432/madaar_capacity_ci
+      DJANGO_SECRET_KEY: isolated-ci-synthetic-only-not-a-production-key
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+      MADAAR_ENVIRONMENT: development
+      MADAAR_PAYSTACK_MODE: test
+      MADAAR_PUBLIC_REGISTRATION_ENABLED: "False"
+      MADAAR_PUBLIC_WORKSPACE_CREATION_ENABLED: "False"
+      MADAAR_CAPACITY_FIXTURES_ALLOWED: "true"
+      MADAAR_CI_SCALED_CAPACITY: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt aiohttp==3.14.5
+      - run: python -m unittest benchmarks.ci_scaled_capacity_checks
+      - run: python manage.py migrate --noinput
+      - run: command -v nginx >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
+      - name: Progressive 500 to 5000 candidate actual HTTP workloads
+        run: |
+          set -euo pipefail
+          umask 077
+          source benchmarks/ci_routed_http.sh
+          start_routed_http
+          celery -A config worker --loglevel=WARNING --concurrency=2 >/tmp/madaar-grading.log 2>&1 &
+          worker=$!
+          capacity_client=
+          monitor=
+          trap 'kill "$worker" "${monitor:-}" "${capacity_client:-}" 2>/dev/null || true; stop_routed_http; python -m benchmarks.ci_http_diagnostics /tmp/madaar-http.log || true; rm -rf benchmarks/.capacity /tmp/madaar-http.log /tmp/madaar-grading.log' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/healthz/
+          ulimit -n
+          python -m benchmarks.ci_scaled_capacity &
+          capacity_client=$!
+          python -m benchmarks.ci_resource_monitor "$lifecycle_server" "$interactive_server" --load-generator "$capacity_client" --grading-worker "$worker" --proxy "$proxy_server" &
+          monitor=$!
+          wait "$capacity_client"
+          kill -0 "$monitor" || { echo "Resource monitor exited before the workload completed" >&2; exit 1; }
