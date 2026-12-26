@@ -305,6 +305,8 @@ class Sample:
     body_read_decode_ms: object = None
     ci_app_ms: object = None
     ci_outside_app_ms: object = None
+    ci_entry_ms: object = None
+    ci_thread_cpu_ms: object = None
 
 
 class Metrics:
@@ -391,7 +393,7 @@ class Metrics:
                 "max_ms": round(max(values), 3),
             }
             result[operation]["stage_timings_ms"] = {}
-            for field_name in ("open_or_headers_ms", "body_read_decode_ms", "ci_app_ms", "ci_outside_app_ms"):
+            for field_name in ("open_or_headers_ms", "body_read_decode_ms", "ci_app_ms", "ci_outside_app_ms", "ci_entry_ms", "ci_thread_cpu_ms"):
                 timings = [getattr(row, field_name) for row in rows if getattr(row, field_name) is not None]
                 result[operation]["stage_timings_ms"][field_name] = {
                     "samples": len(timings),
@@ -436,6 +438,8 @@ class Client:
             headers["X-CSRFToken"] = token
             headers["Content-Type"] = "application/json"
             encoded = json.dumps(body if body is not None else {}).encode("utf-8")
+        if self.target.rstrip("/") == "http://127.0.0.1:8765/api/v1":
+            headers["X-Madaar-CI-Sent-Ns"] = str(time.perf_counter_ns())
         request = urllib.request.Request(self.target + "/" + path, data=encoded, headers=headers, method=method)
         issued = time.monotonic()
         started = time.perf_counter()
@@ -444,7 +448,7 @@ class Client:
         csrf_over_limit = self.metrics.csrf_over_limit(self.confirmed_csrf_hourly_limit) if operation == "csrf_bootstrap" else False
         stage, diagnostic = "OPEN_OR_HEADERS", None
         headers_at, body_completed_at = None, None
-        app_ms = None
+        app_ms = entry_ms = thread_cpu_ms = None
         try:
             try:
                 response = self.opener.open(request, timeout=self.timeout)
@@ -454,12 +458,17 @@ class Client:
                 status = response.code
                 headers_at = time.perf_counter()
                 if self.target.rstrip("/") == "http://127.0.0.1:8765/api/v1":
-                    try:
-                        value = float(response.headers.get("X-Madaar-CI-App-Ms", ""))
-                        if math.isfinite(value) and 0 <= value <= self.timeout * 1000:
-                            app_ms = value
-                    except (ValueError, TypeError):
-                        pass
+                    def read_timing(header):
+                        try:
+                            value = float(response.headers.get(header, ""))
+                            if math.isfinite(value) and 0 <= value <= self.timeout * 1000:
+                                return value
+                        except (ValueError, TypeError):
+                            pass
+                        return None
+                    app_ms = read_timing("X-Madaar-CI-App-Ms")
+                    entry_ms = read_timing("X-Madaar-CI-Entry-Ms")
+                    thread_cpu_ms = read_timing("X-Madaar-CI-Thread-CPU-Ms")
                 stage = "HEADERS_PROCESSING"
                 outcome = classify(status, operation, known_verify_over_limit=over_limit,
                                    retry_after=response.headers.get("Retry-After"), known_csrf_over_limit=csrf_over_limit)
@@ -497,7 +506,8 @@ class Client:
             body_ms = round(((body_completed_at if body_completed_at is not None else finished)-headers_at)*1000, 3)
         self.metrics.add(Sample(operation, phase, status, elapsed_ms,
                                 outcome, issued, self.candidate_index, primary, diagnostic, open_ms, body_ms,
-                                app_ms, max(0.0, round(open_ms - app_ms, 3)) if app_ms is not None else None))
+                                app_ms, max(0.0, round(open_ms - app_ms, 3)) if app_ms is not None else None,
+                                entry_ms, thread_cpu_ms))
         if operation == "csrf_bootstrap" and outcome == "SUCCESS":
             require(isinstance(data, dict) and isinstance(data.get("csrfToken"), str) and data["csrfToken"])
             with self.token_lock:

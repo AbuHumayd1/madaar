@@ -1112,12 +1112,15 @@ class TransportDiagnosticTests(unittest.TestCase):
                 client = h.Client(target, h.Metrics())
                 client.opener = Mock()
                 client.opener.open.return_value = FakeResponse(
-                    {"id": 1}, headers={"X-Madaar-CI-App-Ms": value})
+                    {"id": 1}, headers={"X-Madaar-CI-App-Ms": value,
+                        "X-Madaar-CI-Entry-Ms": "350", "X-Madaar-CI-Thread-CPU-Ms": "20"})
                 with patch.object(h.time, "perf_counter", side_effect=[10, 10.5, 10.6, 10.7]):
                     self.request(client)
                 sample = client.metrics.samples[0]
                 self.assertEqual(sample.ci_app_ms, expected)
                 self.assertEqual(sample.ci_outside_app_ms, 380.0 if expected is not None else None)
+                self.assertEqual(sample.ci_entry_ms, 350.0 if target.startswith("http://127.0.0.1:8765") else None)
+                self.assertEqual(sample.ci_thread_cpu_ms, 20.0 if target.startswith("http://127.0.0.1:8765") else None)
 
     def test_timing_stages_and_primary_duration_exclude_external_waits(self):
         client = self.client()

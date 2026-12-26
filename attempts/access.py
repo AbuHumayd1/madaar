@@ -33,10 +33,10 @@ def validate_quick_read_context(context):
     """
     from django.db import transaction
     from rest_framework.exceptions import AuthenticationFailed
-    from assessments.quick_sessions import INVALID_SESSION, resolve_session
+    from assessments.quick_sessions import INVALID_SESSION, resolve_committed_read_session
 
     with transaction.atomic(durable=True):
-        fresh = resolve_session(session_id=context.quick_session.pk, lock=False)
+        fresh = resolve_committed_read_session(session_id=context.quick_session.pk)
         if (fresh.candidate.pk, fresh.assessment.pk, fresh.institution.pk) != (
             context.candidate.pk, context.assessment.pk, context.institution.pk,
         ):

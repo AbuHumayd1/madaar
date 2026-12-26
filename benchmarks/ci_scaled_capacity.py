@@ -27,7 +27,8 @@ SEED = 1729
 MAX_BODY = 2 * 1024 * 1024
 MAX_SAMPLES = 2_000_000
 GATES = {"quick_verify": 3000, "attempt_start": 3000, "answer_save": 500,
-         "question_retrieve": 1000, "attempt_submit": 2000}
+         "question_retrieve": 1000, "attempt_submit": 2000,
+         "attempt_navigation": 1000, "attempt_summary": 1000, "answer_recovery": 1000}
 
 
 class GateError(RuntimeError):
@@ -284,7 +285,9 @@ def main():
             reconciliation = reconcile(assessment, credentials, report)
             print(json.dumps({"cohort": count, "db_reconciliation": reconciliation, "metrics": report["metrics"],
                               "scope": "disposable CI only"}, sort_keys=True), flush=True)
-            check(report["metrics"]["operations"]["attempt_submit"]["p95_ms"] <= GATES["attempt_submit"], "submit p95 gate")
+            for operation, threshold in GATES.items():
+                row = report["metrics"]["operations"].get(operation)
+                check(row is not None and row["p95_ms"] <= threshold, f"{operation} p95 gate")
             check(report["metrics"]["launch_window_seconds"]["attempt_submit"] <= 5, "submit launch window gate")
             check(report["metrics"]["max_generator_event_loop_lag_ms"] <= 1000, "load generator saturated")
             print(f"PASS scaled cohort={count}", flush=True)

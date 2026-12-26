@@ -77,6 +77,17 @@ def _locked_credential(credential_id):
 
 @transaction.atomic
 def resolve_session(*, token=None, session_id=None, lock=False):
+    return _resolve_session(token=token, session_id=session_id, lock=lock)
+
+
+def resolve_committed_read_session(*, session_id):
+    """Internal read path: caller already owns the durable read boundary."""
+    if not transaction.get_connection().in_atomic_block:
+        raise transaction.TransactionManagementError("A committed read boundary is required.")
+    return _resolve_session(session_id=session_id, lock=False)
+
+
+def _resolve_session(*, token=None, session_id=None, lock=False):
     if token is not None:
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
             raise AuthenticationFailed(INVALID_SESSION)

@@ -35,3 +35,20 @@ for (const count of [100, 250, 500, 1000, 2500, 5000]) {
       networkRequests: 0, scope: 'in-process cache only' }))
   })
 }
+
+test('clearing an attempt prevents late responses from refilling its cache', async () => {
+  let resolve
+  const cache = createQuestionCache(id => new Promise(done => { resolve = done }))
+  const old = cache.get(1)
+  await Promise.resolve()
+  cache.clear()
+  resolve({ id: 1 })
+  await assert.rejects(old, /invalidated/)
+  assert.equal(cache.peek(1), undefined)
+})
+
+test('a mismatched response cannot be cached under another question ID', async () => {
+  const cache = createQuestionCache(async () => ({ id: 2 }))
+  await assert.rejects(cache.get(1), /Unexpected question/)
+  assert.equal(cache.peek(1), undefined)
+})
