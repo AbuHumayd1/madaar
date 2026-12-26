@@ -379,6 +379,19 @@ class AsyncGradingTests(acceptance_fixtures.AcceptanceFixtures, TestCase):
         mark_attempt(attempt.pk)
         self.assertEqual(set(result.questions.values_list("pk", flat=True)), ids)
 
+    def test_fresh_start_serializes_exact_snapshot_count_without_another_query(self):
+        from .serializers import StartAttemptResponseSerializer
+        attempt, _ = self.start_quick()
+        with CaptureQueriesContext(connection) as captured:
+            data = StartAttemptResponseSerializer(attempt).data
+        self.assertEqual(data["total_questions"], 3)
+        self.assertEqual(attempt.attempt_questions.count(), 3)
+        self.assertFalse(any("attempts_attemptquestion" in row["sql"].lower()
+                             for row in captured.captured_queries))
+        # A resumed/read-from-database attempt still checks its real snapshots.
+        restored = Attempt.objects.select_related("assessment").get(pk=attempt.pk)
+        self.assertEqual(StartAttemptResponseSerializer(restored).data["total_questions"], 3)
+
     def test_start_reuses_prefetched_options_and_batches_option_writes(self):
         with CaptureQueriesContext(connection) as captured:
             attempt, _ = self.start_quick()

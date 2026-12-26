@@ -858,6 +858,19 @@ class QuickSessionTests(TestCase):
                 self.assertEqual(denied.status_code, 401, denied.data)
                 self.assertEqual(set(denied.data), {"detail"})
 
+    def test_active_session_recovery_does_not_rebuild_start_configuration(self):
+        attempt = self.begin()
+        with patch("assessments.quick_public_views._validate_assessment_for_candidate",
+                   side_effect=AssertionError("Active recovery must not rebuild start configuration")):
+            response = self.client.get(self.base + "session/")
+        self.assertEqual(response.status_code, 200, response.data)
+        availability = response.data["availability"]
+        self.assertEqual(availability["state"], "in_progress")
+        self.assertEqual(availability["active_attempt_id"], attempt.pk)
+        self.assertTrue(availability["can_resume"])
+        self.assertFalse(availability["can_start"])
+        self.assertEqual(response.data["assessment"]["question_count"], 3)
+
     def test_cap5_session_summary_rechecks_after_preparing_data(self):
         self.login_quick()
         from .quick_public_views import session_summary

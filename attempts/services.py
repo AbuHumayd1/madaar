@@ -1,4 +1,5 @@
 import secrets
+from collections import defaultdict, namedtuple
 from config.benchmark_observability import observe_service
 from datetime import timedelta
 
@@ -68,6 +69,17 @@ def assessment_unavailability_reason(error):
     return code if isinstance(code, str) and code in AVAILABILITY_MESSAGES else "not_ready"
 
 
+AllocationOption = namedtuple("AllocationOption", ("pk", "is_correct", "order"))
+
+
+def _allocation_options(row):
+    # Quick start uses narrow immutable allocation facts; portal/preloaded
+    # callers still use their existing model prefetch without extra queries.
+    if hasattr(row, "_allocation_options"):
+        return row._allocation_options
+    return list(row.question.options.all())
+
+
 def _validate_assessment_for_candidate(
     assessment, candidate, now, *, check_window=True, question_rows=None,
     eligible_group_ids=None, access_mode="portal",
@@ -97,16 +109,31 @@ def _validate_assessment_for_candidate(
         # Snapshot creation needs identifiers, ordering, marks and validation
         # fields only; do not repeatedly hydrate question text, explanations,
         # metadata or option text for every candidate in a start burst.
-        rows = list(assessment.assessment_questions.select_related("question").only(
+        queryset = assessment.assessment_questions.select_related("question").only(
             # Include the reverse-manager FK: deferring assessment_id causes
             # Django to fetch it separately for every AssessmentQuestion.
             "id", "assessment_id", "question_id", "order", "marks", "question__id",
             "question__institution_id", "question__subject_id",
             "question__question_type", "question__status", "question__content_locked",
-        ).prefetch_related(Prefetch(
-            "question__options",
-            queryset=QuestionOption.objects.only("id", "question_id", "is_correct", "order"),
-        )).order_by("order", "id"))
+        ).order_by("order", "id")
+        if access_mode == "quick":
+            rows = list(queryset)
+            # Every start/recovery eligibility check rereads the actual
+            # immutable options. Project exactly the validation and allocation
+            # fields rather than constructing hundreds of option model objects
+            # and reverse-manager QuerySets per candidate.
+            grouped = defaultdict(list)
+            for option_id, question_id, correct, order in QuestionOption.objects.filter(
+                    question_id__in=[row.question_id for row in rows]).values_list(
+                        "pk", "question_id", "is_correct", "order").order_by("question_id", "order", "pk"):
+                grouped[question_id].append(AllocationOption(option_id, correct, order))
+            for row in rows:
+                row._allocation_options = grouped[row.question_id]
+        else:
+            rows = list(queryset.prefetch_related(Prefetch(
+                "question__options",
+                queryset=QuestionOption.objects.only("id", "question_id", "is_correct", "order"),
+            )))
     specs = [{"question": row.question, "order": row.order, "marks": row.marks} for row in rows]
     try:
         assessment.validate_configuration(question_specs=specs, require_questions=True)
@@ -118,7 +145,7 @@ def _validate_assessment_for_candidate(
         question = row.question
         if not question.is_deliverable_revision:
             raise ValidationError({"questions": "Every delivered question must be an approved immutable revision."})
-        options = list(question.options.all())
+        options = _allocation_options(row)
         correct = sum(option.is_correct for option in options)
         if question.question_type == Question.Type.MULTIPLE_CHOICE and (len(options) < 2 or correct != 1):
             raise ValidationError({"questions": f"Question {question.pk} is not a valid multiple-choice question."})
@@ -197,12 +224,13 @@ def start_access_attempt(context, *, now=None):
                 pass_mark_snapshot=assessment.pass_mark,
             )
             order_rows = list(rows)
+            rng = secrets.SystemRandom()
             if assessment.randomize_questions:
-                secrets.SystemRandom().shuffle(order_rows)
+                rng.shuffle(order_rows)
             # These snapshot models have no custom save hooks. Bulk insert on
             # backends that return generated PKs, retaining the portable fallback.
             question_snapshots = [
-                AttemptQuestion(attempt=attempt, question=row.question, order=position,
+                AttemptQuestion(attempt_id=attempt.pk, question_id=row.question_id, order=position,
                                 marks_available=row.marks)
                 for position, row in enumerate(order_rows, start=1)
             ]
@@ -214,14 +242,15 @@ def start_access_attempt(context, *, now=None):
                     snapshot.save(force_insert=True)
             option_snapshots = []
             for attempt_question, assessment_question in zip(question_snapshots, order_rows):
-                options = sorted(assessment_question.question.options.all(), key=lambda option: (option.order, option.pk))
+                options = sorted(_allocation_options(assessment_question), key=lambda option: (option.order, option.pk))
                 if assessment.randomize_options:
-                    secrets.SystemRandom().shuffle(options)
+                    rng.shuffle(options)
                 option_snapshots.extend([
-                    AttemptQuestionOption(attempt_question=attempt_question, option=option, order=position)
+                    AttemptQuestionOption(attempt_question_id=attempt_question.pk, option_id=option.pk, order=position)
                     for position, option in enumerate(options, start=1)
                 ])
             AttemptQuestionOption.objects.bulk_create(option_snapshots)
+            attempt._created_question_count = len(question_snapshots)
             record_event(institution=assessment.institution, actor=user, event_type=AuditEvent.Type.ATTEMPT_STARTED, resource=attempt,
                          metadata={"assessment_id": assessment.pk})
             return attempt, True

@@ -8,17 +8,18 @@ start_routed_http() {
     echo "Refusing routed HTTP outside disposable CI" >&2
     return 1
   fi
-  # The 1+1+2 shared profile independently counted the same shared
-  # server's active connections in two upstream groups, overbooking it.
-  # Restore measured 2+2 isolation; keep upstream HTTP connections alive
-  # to reduce socket/accept overhead while retaining all request timing.
-  echo "CI CPU count: $(nproc); lifecycle=2 workers x 8 threads; interactive=2 workers x 8 threads; upstream keepalive=32"
+  # Measured at 100 candidates: each of two interactive processes
+  # consumed an entire logical CPU while lifecycle workers were idle.
+  # Distribute the same 16 interactive threads over four Python processes
+  # (same DB connection ceiling), retaining two separate lifecycle workers.
+  # Keep all request timing, workload, proxy and correctness gates unchanged.
+  echo "CI CPU count: $(nproc); lifecycle=2 workers x 8 threads; interactive=4 workers x 4 threads; upstream keepalive=32"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
     --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   lifecycle_server=$!
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8767 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8767 --workers 4 --threads 4 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   interactive_server=$!
   routed_dir=$(mktemp -d)
   cat >"$routed_dir/nginx.conf" <<'NGINX'

@@ -189,7 +189,10 @@ class StartAttemptResponseSerializer(serializers.ModelSerializer):
         fields = ("id", "assessment_title", "assessment_type", "duration_minutes", "started_at", "expires_at", "status", "total_questions")
 
     def get_total_questions(self, obj):
-        return obj.attempt_questions.count()
+        # Just-created attempts already know the exact committed snapshot
+        # count; resumed attempts still count their persisted questions.
+        count = getattr(obj, "_created_question_count", None)
+        return count if count is not None else obj.attempt_questions.count()
 
 
 class StaffAttemptSerializer(serializers.ModelSerializer):

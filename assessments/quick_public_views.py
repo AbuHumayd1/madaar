@@ -90,11 +90,16 @@ def session_summary(context):
     used = attempts.count()
     available = False
     reason = None
-    try:
-        _validate_assessment_for_candidate(assessment, candidate, now, access_mode="quick")
-        available = True
-    except APIException as error:
-        reason = assessment_unavailability_reason(error)
+    # Existing active attempts already carry immutable snapshots. Their
+    # resume-before-window/workflow contract below does not use start
+    # eligibility, so avoid rebuilding every question/option for a recovery
+    # session read. New starts still run the complete validation.
+    if not active:
+        try:
+            _validate_assessment_for_candidate(assessment, candidate, now, access_mode="quick")
+            available = True
+        except APIException as error:
+            reason = assessment_unavailability_reason(error)
     state = "unavailable"
     if active:
         state = "in_progress"
