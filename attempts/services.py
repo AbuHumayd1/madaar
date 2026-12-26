@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Prefetch
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 
@@ -13,7 +13,7 @@ from audit.models import AuditEvent
 from audit.services import record_event
 from candidates.models import Candidate
 from institutions.models import Institution
-from questions.models import Question
+from questions.models import Question, QuestionOption
 from .models import Attempt, AttemptGradingJob, AttemptQuestion, AttemptQuestionOption
 from .access import ExamAccessContext, validate_quick_context, validate_quick_read_context
 from .locking import candidate_execution_lock, locked_get, shared_row
@@ -94,9 +94,17 @@ def _validate_assessment_for_candidate(
 
     rows = question_rows
     if rows is None:
-        rows = list(assessment.assessment_questions.select_related("question").prefetch_related(
+        # Snapshot creation needs identifiers, ordering, marks and validation
+        # fields only; do not repeatedly hydrate question text, explanations,
+        # metadata or option text for every candidate in a start burst.
+        rows = list(assessment.assessment_questions.select_related("question").only(
+            "id", "question_id", "order", "marks", "question__id",
+            "question__institution_id", "question__subject_id",
+            "question__question_type", "question__status", "question__content_locked",
+        ).prefetch_related(Prefetch(
             "question__options",
-        ).order_by("order", "id"))
+            queryset=QuestionOption.objects.only("id", "question_id", "is_correct", "order"),
+        )).order_by("order", "id"))
     specs = [{"question": row.question, "order": row.order, "marks": row.marks} for row in rows]
     try:
         assessment.validate_configuration(question_specs=specs, require_questions=True)
@@ -338,11 +346,17 @@ def defer_attempt(attempt_or_id, *, reason, now=None, actor=None, metadata=None,
     return closed, changed
 
 
-@transaction.atomic
 def expire_attempt(attempt, now=None, *, actor=None):
     now = now or timezone.now()
     if attempt.status == Attempt.Status.IN_PROGRESS and now < attempt.expires_at:
+        # The normal answer/review path holds the attempt lock already.
+        # No database access or savepoint is needed for an unexpired row.
         return False
+    return _expire_or_repair_attempt(attempt, now, actor=actor)
+
+
+@transaction.atomic
+def _expire_or_repair_attempt(attempt, now, *, actor=None):
     if attempt.status == Attempt.Status.IN_PROGRESS:
         locked, newly_expired = defer_attempt(
             attempt, reason=CompletionReason.TIME_EXPIRED, now=now, actor=actor,

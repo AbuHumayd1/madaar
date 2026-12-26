@@ -441,6 +441,19 @@ class CandidateAttemptAPITests(APITestCase):
         other_option = self.mcq_two.options.first().pk
         self.assertEqual(self.answer(attempt, self.mcq, [other_option]).status_code, 400)
 
+    def test_answer_rejects_option_missing_from_attempt_snapshot_without_overwriting(self):
+        attempt = self.begin()
+        first, second = list(self.mcq.options.values_list("pk", flat=True)[:2])
+        self.assertEqual(self.answer(attempt, self.mcq, [first]).status_code, 200)
+        AttemptQuestionOption.objects.filter(
+            attempt_question__attempt=attempt, attempt_question__question=self.mcq,
+            option_id=second,
+        ).delete()
+        self.assertEqual(self.answer(attempt, self.mcq, [second]).status_code, 400)
+        self.assertEqual(list(AnswerSelection.objects.filter(
+            answer__attempt=attempt, answer__question=self.mcq,
+        ).values_list("option_id", flat=True)), [first])
+
     def test_answer_is_updated_idempotently(self):
         attempt = self.begin()
         first, second = list(self.mcq.options.values_list("pk", flat=True)[:2])
@@ -509,6 +522,13 @@ class CandidateAttemptAPITests(APITestCase):
         self.assertEqual(data["answered_count"], 1)
         self.assertEqual(data["unanswered_count"], 3)
         self.assertGreater(data["remaining_seconds"], 0)
+
+    def test_unexpired_attempt_check_does_not_open_database_savepoint(self):
+        from .services import expire_attempt
+
+        attempt = self.begin()
+        with self.assertNumQueries(0):
+            self.assertFalse(expire_attempt(attempt, attempt.started_at))
 
     def test_expired_attempt_becomes_expired_on_access(self):
         attempt = self.begin()

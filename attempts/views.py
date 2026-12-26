@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Prefetch, Exists, OuterRef, Q
+from django.db.models import Prefetch, Exists, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -228,22 +228,33 @@ class AttemptAnswerView(CandidateAttemptAccessMixin, APIView):
             return Response({"detail": "Attempt has expired; answers are locked."}, status=status.HTTP_409_CONFLICT)
         if attempt.status != Attempt.Status.IN_PROGRESS:
             raise AttemptConflict("Answers can only be changed during an in-progress attempt.")
-        attempt_question = get_object_or_404(
-            AttemptQuestion.objects.select_related("question"), attempt=attempt, question_id=question_id,
-        )
+        # The attempt mutex serializes answer mutations. Fetch only the
+        # offered option IDs, question type and existing answer identity
+        # in one query, retaining the original question ownership check.
+        existing_answer = Answer.objects.filter(
+            attempt_id=attempt.pk, question_id=OuterRef("question_id"),
+        ).values("pk")
+        offered = list(AttemptQuestion.objects.filter(
+            attempt_id=attempt.pk, question_id=question_id,
+        ).order_by().annotate(existing_answer_id=Subquery(existing_answer[:1])).values_list(
+            "question__question_type", "ordered_options__option_id",
+            "ordered_options__option__question_id", "existing_answer_id",
+        ))
+        if not offered:
+            raise NotFound()
+        question_type, _, _, answer_id = offered[0]
         serializer = AnswerWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         option_ids = serializer.validated_data["selected_options"]
-        question = attempt_question.question
-        if question.question_type in {Question.Type.MULTIPLE_CHOICE, Question.Type.TRUE_FALSE} and len(option_ids) > 1:
+        if question_type in {Question.Type.MULTIPLE_CHOICE, Question.Type.TRUE_FALSE} and len(option_ids) > 1:
             raise ValidationError({"selected_options": "This question accepts only one selected option."})
-        available = set(AttemptQuestionOption.objects.filter(
-            attempt_question=attempt_question, option_id__in=option_ids, option__question_id=question_id,
-        ).values_list("option_id", flat=True))
-        if available != set(option_ids):
+        available = {option_id for _, option_id, owner_id, _ in offered if owner_id == question_id}
+        if not set(option_ids).issubset(available):
             raise ValidationError({"selected_options": "Every selected option must belong to this question and attempt."})
         now = timezone.now()
-        answer = Answer.objects.filter(attempt=attempt, question_id=question_id).first()
+        # Existing edits/clears still load the persisted row and use the
+        # same model save/delete paths; first answers need no extra lookup.
+        answer = Answer.objects.get(pk=answer_id, attempt=attempt, question_id=question_id) if answer_id else None
         if not option_ids:
             if answer:
                 answer.delete()

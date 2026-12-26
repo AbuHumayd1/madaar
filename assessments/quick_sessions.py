@@ -94,13 +94,21 @@ def _resolve_session(*, token=None, session_id=None, lock=False):
         filters = {"token_digest": token_digest(token)}
     else:
         filters = {"pk": session_id}
-    session = QuickExamSession.objects.select_related("credential__configuration__assessment__institution", "credential__candidate").filter(**filters).first()
-    if session and lock:
-        credential = _locked_credential(session.credential_id)
+    if lock:
+        # Only the credential identity is needed before acquiring lifecycle
+        # locks. Never hydrate a stale session/credential graph and discard it.
+        credential_id = QuickExamSession.objects.filter(**filters).values_list("credential_id", flat=True).first()
+        if credential_id is None:
+            raise AuthenticationFailed(INVALID_SESSION)
+        credential = _locked_credential(credential_id)
         session = QuickExamSession.objects.select_for_update().filter(**filters).first()
-        if not credential or not session:
+        if not credential or not session or session.credential_id != credential.pk:
             raise AuthenticationFailed(INVALID_SESSION)
         session.credential = credential
+    else:
+        session = QuickExamSession.objects.select_related(
+            "credential__configuration__assessment__institution", "credential__candidate",
+        ).filter(**filters).first()
     if not session or not _session_valid(session, timezone.now()):
         raise AuthenticationFailed(INVALID_SESSION)
     return _context(session)
