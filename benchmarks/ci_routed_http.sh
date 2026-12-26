@@ -8,13 +8,16 @@ start_routed_http() {
     echo "Refusing routed HTTP outside disposable CI" >&2
     return 1
   fi
-  echo "CI CPU count: $(nproc); lifecycle=2 workers x 8 threads; interactive=2 workers x 8 threads"
+  # Each phase can use all four CPU cores while reserving a separate read/write
+  # pool during start and submission waves. 64 HTTP threads remain below the
+  # unmodified PostgreSQL 100-connection limit with the grading/monitor clients.
+  echo "CI CPU count: $(nproc); lifecycle=4 workers x 8 threads; interactive=4 workers x 8 threads"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8766 --workers 2 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8766 --workers 4 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   lifecycle_server=$!
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
-    --bind 127.0.0.1:8767 --workers 2 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
+    --bind 127.0.0.1:8767 --workers 4 --threads 8 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
   interactive_server=$!
   routed_dir=$(mktemp -d)
   cat >"$routed_dir/nginx.conf" <<'NGINX'
