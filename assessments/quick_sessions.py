@@ -113,7 +113,97 @@ def resolve_committed_read_session(*, session_id, attempt_id=None, question_id=N
     database = transaction.get_connection()
     if not database.in_atomic_block and not database.get_autocommit():
         raise transaction.TransactionManagementError("A committed read boundary is required.")
+    if database.vendor == "postgresql" and attempt_id is not None and not include_attempt:
+        # The final authorization statement is executed for every candidate
+        # question and navigation read. Reuse only its SQL text, retaining
+        # the same fresh snapshot, deferred identity fields and validity check.
+        return _postgresql_final_read_session(database, session_id, attempt_id, question_id)
     return _resolve_session(session_id=session_id, lock=False, attempt_id=attempt_id, question_id=question_id, include_attempt=include_attempt)
+
+
+# Exact equivalent of READ_IDENTITY_FIELDS for the final read projection.
+# Preserve deferred fields and the shared validity predicate; no data cache.
+_FINAL_READ_MODELS = (
+    ("s", QuickExamSession, ("id", "credential_id", "revoked_at", "expires_at",
+                             "credential_version", "configuration_version")),
+    ("c", QuickExamCredential, ("id", "candidate_id", "configuration_id", "active",
+                                "revoked_at", "expires_at", "version")),
+    ("candidate", Candidate, ("id", "status", "institution_id")),
+    ("config", QuickExamConfiguration, ("id", "enabled", "session_version", "assessment_id")),
+    ("exam", Assessment, ("id", "candidate_access", "institution_id", "show_score_immediately")),
+    ("institution", Institution, ("id", "is_active")),
+)
+
+
+@lru_cache(maxsize=2)
+def _final_read_sql(with_question):
+    from django.db import connection
+    from attempts.models import Attempt, AttemptQuestion
+    quote = connection.ops.quote_name
+    table = lambda model: quote(model._meta.db_table)
+    projection = ", ".join(
+        f"{alias}.{quote(model._meta.get_field(name).column)}"
+        for alias, model, fields in _FINAL_READ_MODELS for name in fields
+    )
+    owned = """
+        a.id = %s AND a.candidate_id = c.candidate_id
+        AND a.assessment_id = config.assessment_id
+        AND a.institution_id = exam.institution_id
+        AND candidate.status = %s AND institution.is_active
+    """
+    question = f""", EXISTS (
+        SELECT 1 FROM {table(Attempt)} a
+        JOIN {table(AttemptQuestion)} aq ON aq.attempt_id = a.id
+        WHERE {owned} AND aq.question_id = %s
+    )""" if with_question else ""
+    return f"""
+        SELECT {projection},
+            EXISTS (SELECT 1 FROM {table(AssessmentCandidate)} ac
+                    WHERE ac.assessment_id = config.assessment_id
+                    AND ac.candidate_id = c.candidate_id),
+            EXISTS (SELECT 1 FROM {table(Attempt)} a WHERE {owned})
+            {question}
+        FROM {table(QuickExamSession)} s
+        JOIN {table(QuickExamCredential)} c ON c.id = s.credential_id
+        JOIN {table(Candidate)} candidate ON candidate.id = c.candidate_id
+        JOIN {table(QuickExamConfiguration)} config ON config.id = c.configuration_id
+        JOIN {table(Assessment)} exam ON exam.id = config.assessment_id
+        JOIN {table(Institution)} institution ON institution.id = exam.institution_id
+        WHERE s.id = %s
+    """
+
+
+def _postgresql_final_read_session(database, session_id, attempt_id, question_id):
+    params = [attempt_id, Candidate.Status.ACTIVE]
+    if question_id is not None:
+        params += [attempt_id, Candidate.Status.ACTIVE, question_id]
+    params.append(session_id)
+    with database.cursor() as cursor:
+        cursor.execute(_final_read_sql(question_id is not None), params)
+        row = cursor.fetchone()
+    if row is None:
+        raise AuthenticationFailed(INVALID_SESSION)
+    offset, instances = 0, []
+    for _, model, fields in _FINAL_READ_MODELS:
+        end = offset + len(fields)
+        # The same deferred Django model fields are loaded as the previous
+        # select_related/only projection; absent fields are not defaulted.
+        instances.append(model.from_db(database.alias, fields, row[offset:end]))
+        offset = end
+    session, credential, candidate, configuration, assessment, institution = instances
+    session.credential = credential
+    credential.candidate = candidate
+    credential.configuration = configuration
+    configuration.assessment = assessment
+    assessment.institution = institution
+    session._assigned_candidate, session._owned_attempt = row[offset:offset + 2]
+    if question_id is not None:
+        session._owned_question = row[offset + 2]
+    # A single common predicate for both ORM and optimized paths. The caller
+    # still verifies the original identity, exact attempt/question ownership.
+    if not _session_valid(session, timezone.now()):
+        raise AuthenticationFailed(INVALID_SESSION)
+    return _context(session)
 
 
 def _resolve_session(*, token=None, session_id=None, lock=False, attempt_id=None, question_id=None, include_attempt=False, identity_only=False):

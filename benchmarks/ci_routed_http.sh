@@ -12,7 +12,7 @@ start_routed_http() {
   # balanced average CPU but regressed answer-save p95 (869 ms vs 207 ms).
   # Keep writes protected and the measured 50:50 burst split, which passed
   # simultaneous start/submit gates at 100. No retries or altered workload.
-  echo "CI CPU count: $(nproc); 2+2 workers x 8 threads; dedicated reads and writes; burst + navigation split 50:50; upstream keepalive=32"
+  echo "CI CPU count: $(nproc); 2+2 workers x 8 threads; dedicated reads and writes; burst split 50:50; upstream keepalive=32"
   : >/tmp/madaar-http.log
   BENCHMARK_OBSERVABILITY_ENABLED=1 BENCHMARK_SQL_SAMPLE_RATE=0.1 gunicorn config.wsgi:application \
     --bind 127.0.0.1:8766 --workers 2 --threads 8 --keep-alive 15 --timeout 60 >>/tmp/madaar-http.log 2>&1 &
@@ -63,10 +63,6 @@ http {
         location = /api/v1/quick-exam/start/ { proxy_pass http://$quick_burst_pool; }
         location = /api/v1/quick-exam/verify/ { proxy_pass http://$quick_burst_pool; }
         location ~ ^/api/v1/quick-exam/attempt/[0-9]+/submit/$ { proxy_pass http://$quick_burst_pool; }
-        # The navigation snapshot is less than 1% of the measured workload,
-        # yet its tail queued behind individual question reads. Use both
-        # existing pools for this exact endpoint only (no broad read diversion).
-        location ~ ^/api/v1/quick-exam/attempt/[0-9]+/questions/$ { proxy_pass http://$quick_burst_pool; }
         location ~ ^/api/v1/quick-exam/attempt/[0-9]+/questions/[0-9]+/(answer|review)/$ { proxy_pass http://lifecycle; }
         location / { proxy_pass http://interactive; }
     }

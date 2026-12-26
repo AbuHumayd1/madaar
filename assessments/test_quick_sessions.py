@@ -838,6 +838,82 @@ class QuickSessionTests(TestCase):
         with self.assertRaises(NotFound):
             recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk + 1000000)
 
+    def test_postgresql_final_projection_matches_orm_identity_and_eligibility(self):
+        from django.db import connection, transaction
+        from rest_framework.exceptions import AuthenticationFailed
+        from .quick_sessions import (_FINAL_READ_MODELS, _postgresql_final_read_session,
+                                     _resolve_session, resolve_session)
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL committed projection")
+        attempt = self.begin()
+        context = resolve_session(token=self.client.cookies[COOKIE_NAME].value)
+        session_id = context.quick_session.pk
+
+        def models(resolved):
+            session = resolved.quick_session
+            credential = session.credential
+            return (session, credential, resolved.candidate, credential.configuration,
+                    resolved.assessment, resolved.institution)
+
+        # Exact field/deferred-state parity for the valid, missing-attempt
+        # and missing-question snapshots. The caller's access recheck
+        # separately enforces the ownership flags before releasing data.
+        for attempt_id, question_id in ((attempt.pk, None), (attempt.pk, self.mcq.pk),
+                                        (attempt.pk, self.mcq_two.pk), (attempt.pk + 100000, self.mcq.pk)):
+            with self.subTest(attempt_id=attempt_id, question_id=question_id):
+                expected = _resolve_session(session_id=session_id, attempt_id=attempt_id, question_id=question_id)
+                with self.assertNumQueries(1):
+                    actual = _postgresql_final_read_session(connection, session_id, attempt_id, question_id)
+                    for (_, _, fields), original, projected in zip(_FINAL_READ_MODELS, models(expected), models(actual)):
+                        self.assertEqual(projected.get_deferred_fields(), original.get_deferred_fields())
+                        self.assertEqual([getattr(projected, field) for field in fields],
+                                         [getattr(original, field) for field in fields])
+                    for flag in ("_assigned_candidate", "_owned_attempt", "_owned_question"):
+                        self.assertEqual(getattr(actual.quick_session, flag, None), getattr(expected.quick_session, flag, None))
+
+        now = timezone.now()
+        session = QuickExamSession.objects.filter(pk=session_id)
+        credential = QuickExamCredential.objects.filter(pk=self.credential.pk)
+        config = QuickExamConfiguration.objects.filter(pk=self.configuration.pk)
+        candidate = Candidate.objects.filter(pk=self.quick_candidate.pk)
+        # The protected authoring manager correctly refuses delivery-mode
+        # changes after participation. Synthetic rolled-back corrupt rows
+        # exercise the fail-closed read predicate independently of that gate.
+        exam = Assessment._base_manager.filter(pk=self.quick_assessment.pk)
+        institution = type(self.school).objects.filter(pk=self.school.pk)
+        cases = (
+            (session, {"revoked_at": now}), (session, {"expires_at": now}),
+            (session, {"credential_version": context.quick_session.credential_version + 1}),
+            (session, {"configuration_version": context.quick_session.configuration_version + 1}),
+            (credential, {"active": False}), (credential, {"revoked_at": now}),
+            (credential, {"expires_at": now}), (config, {"enabled": False}),
+            (candidate, {"status": Candidate.Status.INACTIVE}),
+            (candidate, {"institution_id": self.foreign_candidate.institution_id}),
+            (institution, {"is_active": False}),
+            (exam, {"candidate_access": Assessment.CandidateAccess.ASSIGNED_GROUP}),
+        )
+        for rows, update in cases:
+            with self.subTest(model=rows.model.__name__, fields=tuple(update)), transaction.atomic():
+                rows.update(**update)
+                for read in (
+                    lambda: _resolve_session(session_id=session_id, attempt_id=attempt.pk, question_id=self.mcq.pk),
+                    lambda: _postgresql_final_read_session(connection, session_id, attempt.pk, self.mcq.pk),
+                ):
+                    with self.assertRaises(AuthenticationFailed):
+                        read()
+                transaction.set_rollback(True)
+
+        with transaction.atomic():
+            exam.update(candidate_access=Assessment.CandidateAccess.SPECIFIC_CANDIDATES)
+            self.assertTrue(_resolve_session(session_id=session_id, attempt_id=attempt.pk).quick_session._owned_attempt)
+            self.assertTrue(_postgresql_final_read_session(connection, session_id, attempt.pk, None).quick_session._owned_attempt)
+            AssessmentCandidate.objects.filter(assessment=self.quick_assessment, candidate=self.quick_candidate).delete()
+            with self.assertRaises(AuthenticationFailed):
+                _resolve_session(session_id=session_id, attempt_id=attempt.pk)
+            with self.assertRaises(AuthenticationFailed):
+                _postgresql_final_read_session(connection, session_id, attempt.pk, None)
+            transaction.set_rollback(True)
+
     def test_postgresql_committed_attempt_projection_is_one_select_and_exact(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
