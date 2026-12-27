@@ -1,11 +1,12 @@
 """One Render instance: HTTP, Redis transport/cache and one Celery child.
 
-PostgreSQL is authoritative. Redis is loopback-only and intentionally ephemeral.
+PostgreSQL is authoritative. Redis is Unix-socket-only and intentionally ephemeral.
 """
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from redis import Redis
@@ -68,12 +69,28 @@ def recover():
             time.sleep(0.5)
 
 
-def run():
+def redis_command(socket_path):
+    # Port zero disables TCP completely. The private parent directory and
+    # owner-only socket protect the broker/cache from HTTP probes and peers.
+    return ["redis-server", "--bind", "127.0.0.1", "--protected-mode", "yes",
+            "--port", "0", "--unixsocket", socket_path, "--unixsocketperm", "600",
+            "--save", "", "--appendonly", "no",
+            "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
+
+
+def redis_urls(socket_path):
+    return f"redis+socket://{socket_path}?virtual_host=0", f"unix://{socket_path}?db=1"
+
+
+def run(socket_path):
+    broker_url, cache_url = redis_urls(socket_path)
+    # Override the old loopback TCP URLs only within this supervised instance.
+    # No hosted environment configuration or credentials need to change.
+    os.environ.update(MADAAR_LOCAL_REDIS_SOCKET=socket_path,
+                      CELERY_BROKER_URL=broker_url, MADAAR_THROTTLE_CACHE_URL=cache_url)
     redis_env = {k: v for k, v in os.environ.items() if k in {"PATH", "LANG", "LC_ALL", "LD_LIBRARY_PATH"}}
-    launch(["redis-server", "--bind", "127.0.0.1", "--protected-mode", "yes",
-            "--port", "6379", "--save", "", "--appendonly", "no",
-            "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"], env=redis_env)
-    redis = Redis(host="127.0.0.1", socket_connect_timeout=0.2, socket_timeout=0.2)
+    launch(redis_command(socket_path), env=redis_env)
+    redis = Redis(unix_socket_path=socket_path, socket_connect_timeout=0.2, socket_timeout=0.2)
     for _ in range(50):
         if STOP:
             raise InterruptedError
@@ -109,8 +126,9 @@ if __name__ == "__main__":
         recover()
     else:
         code = 0
+        runtime_dir = tempfile.TemporaryDirectory(prefix="madaar-redis-", dir="/tmp")
         try:
-            run()
+            run(os.path.join(runtime_dir.name, "redis.sock"))
         except InterruptedError:
             pass
         except Exception:
@@ -135,4 +153,6 @@ if __name__ == "__main__":
                     process.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     process.kill()
+                    process.wait()
+            runtime_dir.cleanup()
         sys.exit(code)
