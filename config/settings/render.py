@@ -35,9 +35,17 @@ MADAAR_PAYSTACK_MODE = "test"
 MADAAR_PAYSTACK_LIVE_SECRET_KEY = ""
 MADAAR_ALLOW_TEST_SUBSCRIPTION_BYPASS = False
 
+# The supervised startup owns the private local Redis transport; never fall
+# back to a TCP listener or to an unrelated external store.
+local_socket = os.getenv("MADAAR_LOCAL_REDIS_SOCKET", "")
+if (not re.fullmatch(r"/tmp/madaar-redis-[A-Za-z0-9_]+/redis\.sock", local_socket)
+        or CELERY_BROKER_URL != f"redis+socket://{local_socket}?virtual_host=0"
+        or os.getenv("MADAAR_THROTTLE_CACHE_URL") != f"unix://{local_socket}?db=1"):
+    raise ImproperlyConfigured("Render requires the supervised private Redis socket.")
+
 CACHES = {"default": {
     "BACKEND": "django.core.cache.backends.redis.RedisCache",
-    "LOCATION": os.getenv("MADAAR_THROTTLE_CACHE_URL", "redis://127.0.0.1:6379/1"),
+    "LOCATION": os.environ["MADAAR_THROTTLE_CACHE_URL"],
     "OPTIONS": {"socket_connect_timeout": 1, "socket_timeout": 1},
 }}
 

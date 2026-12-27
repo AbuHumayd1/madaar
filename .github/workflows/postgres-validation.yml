@@ -74,6 +74,15 @@ jobs:
           test -s /tmp/admin.css
           curl --fail --silent --show-error http://127.0.0.1:8765/static/admin/js/theme.js -o /tmp/admin.js
           test -s /tmp/admin.js
+      - name: Rehearse private Redis and shared-address exam sign-in
+        env:
+          MADAAR_RUN_SOCKET_REHEARSAL: "1"
+        run: |
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends redis-server
+          fi
+          python manage.py test assessments.test_socket_hall_rehearsal --noinput --verbosity 2
       - name: Run full test suite on PostgreSQL
         run: python manage.py test --noinput --verbosity 1
 
