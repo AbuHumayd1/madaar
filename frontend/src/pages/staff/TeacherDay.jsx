@@ -20,7 +20,7 @@ export function TeacherDay({ data, loading, error, retry, capabilities, locale =
         : !data ? <p className="teacher-day__state" role="status">{t('Your teaching day is unavailable. Please try again.', 'يوم التدريس غير متاح. حاول مجددًا.')}</p> : <>
           <div className="teacher-day__main">
             <section className="teacher-day__section teacher-day__lessons" aria-labelledby="teacher-lessons-title">
-              <header><div><p className="teacher-day__eyebrow">{t('Your schedule', 'جدولك')}</p><h2 id="teacher-lessons-title">{t('Today’s lessons', 'حصص اليوم')}</h2></div>{allowed('timetable') && <Link to="/app/timetable">{t('View timetable', 'عرض الجدول')}</Link>}</header>
+              <header><div><p className="teacher-day__eyebrow">{t('Your schedule', 'جدولك')}</p><h2 id="teacher-lessons-title">{t('Today’s lessons', 'حصص اليوم')}</h2></div>{allowed('timetable') && <Link className="work-action-link" to="/app/timetable">{t('View timetable', 'عرض الجدول')}</Link>}</header>
               {lessons.length ? <ol className="teacher-day__list">{lessons.map(lesson => <li key={lesson.id} className="teacher-day__lesson"><div className="teacher-day__time"><time dateTime={`${data.today}T${lesson.start_time}`}>{lesson.start_time.slice(0, 5)}</time><span>{lesson.end_time.slice(0, 5)}</span></div><div><h3><bdi>{lesson.subject}</bdi></h3><p><bdi>{lesson.group}</bdi>{lesson.room && <> · <bdi>{lesson.room}</bdi></>}</p></div></li>)}</ol>
                 : <div className="teacher-day__empty"><h3>{t('No scheduled lessons today', 'لا توجد حصص مجدولة اليوم')}</h3><p>{t('Check your timetable or take attendance for an assigned class.', 'ستظهر الحصص عند جدولتها. يمكنك تسجيل حضور فصل مكلف به.')}</p></div>}
             </section>

@@ -32,7 +32,7 @@ function WorkspaceIdentity() {
   const role = { platform_admin: ['Platform administrator', 'مدير المنصة'], institution_admin: ['Workspace administrator', 'مدير المؤسسة'], teacher: ['Teacher', 'معلم'], examiner: ['Examiner', 'ممتحن'] }[currentRole] || [currentRole, currentRole]
   return <div className="institution-context"><span className="institution-context__label">{t(currentRole === 'platform_admin' ? 'Managing' : 'Current workspace', currentRole === 'platform_admin' ? 'إدارة' : 'المؤسسة الحالية')}</span>
     {workspaces.length > 1 ? <select className="workspace-switcher" aria-label={t('Select workspace', 'اختيار المؤسسة')} value={currentWorkspace?.institution.id || ''} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.institution.id} value={item.institution.id}>{item.institution.name}</option>)}</select> : <strong><bdi>{currentWorkspace?.institution.name}</bdi></strong>}
-    <span className="workspace-role-label">{t(...role)}</span>{currentRole === 'platform_admin' && <Link className="managed-context" to="/platform" onClick={clearSelection}>{t('Return to Platform', 'العودة إلى المنصة')}</Link>}
+    <span className="workspace-role-label">{t(...role)}</span>{currentRole === 'platform_admin' && <Link className="managed-context work-action-link" to="/platform" onClick={clearSelection}>{t('Return to Platform', 'العودة إلى المنصة')}</Link>}
     {currentWorkspace?.institution.access && <span className="workspace-role-label">{planLabel(currentWorkspace.institution.access, t)}</span>}
   </div>
 }

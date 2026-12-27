@@ -91,7 +91,7 @@ export default function ExamAccess({ institutionId, exam, t, direction, onUpdate
 
       <small>{t('Delivery method is fixed when the exam is created.')}</small>
       <ReadState state={eligibility} t={t}>{eligibility.data && <p>{t('Candidate eligibility')}: {assigned} {t(specific ? 'specific candidates assigned' : 'group candidates eligible')}</p>}</ReadState>
-      <Link to="?section=candidates">{t('Manage Candidates')}</Link>
+      <Link className="work-action-link" to="?section=candidates">{t('Manage Candidates')}</Link>
     </section>
     {quick && specific && <section className="exam-panel"><h2>{t('Quick Exam access')}</h2>
 

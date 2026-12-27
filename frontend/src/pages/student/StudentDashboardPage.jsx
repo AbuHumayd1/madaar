@@ -33,13 +33,13 @@ export default function StudentDashboardPage() {
       {available.length ? <div className="student-card-list">{available.map(exam => <ExamCard key={exam.id} exam={exam} action={<Button as={Link} to={`/student/exams?exam=${exam.id}`} variant="outline">View details<Icon name="arrow" size={17} /></Button>} />)}</div> : <StudentEmptyState title="No available exams" description="Exams will appear here when they are available to you." />}
     </section>
     <div className="student-dashboard-columns">
-      <section className="student-section" aria-labelledby="dashboard-upcoming-title"><div className="student-section-heading"><h2 id="dashboard-upcoming-title">Upcoming Exams</h2><Link to="/student/exams?tab=upcoming">View schedule<Icon name="arrow" size={16} /></Link></div>
+      <section className="student-section" aria-labelledby="dashboard-upcoming-title"><div className="student-section-heading"><h2 id="dashboard-upcoming-title">Upcoming Exams</h2><Link className="work-action-link" to="/student/exams?tab=upcoming">View schedule<Icon name="arrow" size={16} /></Link></div>
         {upcoming.length ? <div className="student-mini-list">{upcoming.map(exam => <Card as="article" className="student-mini-card" key={exam.id}><div className="student-mini-card__top"><Badge>{exam.subject.name}</Badge><ExamStatusBadge state="upcoming" /></div><h3>{exam.title}</h3><p>{exam.group.name}</p><div className="student-mini-card__facts"><span><small>Date &amp; time</small><strong>{formatCandidateDate(exam.start_at, portal.institution?.timezone)}</strong></span><span><small>Duration</small><strong>{exam.duration_minutes} min</strong></span></div></Card>)}</div> : <StudentEmptyState title="No upcoming exams" description="Your scheduled examinations will appear here." />}
       </section>
       <section className="student-section" aria-labelledby="dashboard-results-title"><div className="student-section-heading"><h2 id="dashboard-results-title">Recent Results</h2></div>
         {completed ? <StudentEmptyState title="Results are not connected yet" description="Your completed exam activity is shown in My Exams. Result details will be available in a later integration step." /> : <StudentEmptyState title="No released results" description="Results will appear here after the results service is connected and your institution releases them." />}
       </section>
     </div>
-    <Card className="student-help-strip"><span className="student-summary-icon"><Icon name="inbox" /></span><p>Need help with an examination? Contact your institution for guidance.</p><Link to="/student/exams">Go to My Exams<Icon name="arrow" size={16} /></Link></Card>
+    <Card className="student-help-strip"><span className="student-summary-icon"><Icon name="inbox" /></span><p>Need help with an examination? Contact your institution for guidance.</p><Link className="work-action-link" to="/student/exams">Go to My Exams<Icon name="arrow" size={16} /></Link></Card>
   </div>
 }

@@ -11,6 +11,7 @@ import './styles/components.css'
 import './styles/layouts.css'
 import './styles/student.css'
 import './styles/theme.css'
+import './styles/workspace-polish.css'
 import './styles/public-polish.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
