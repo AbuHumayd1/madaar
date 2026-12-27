@@ -28,7 +28,7 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 INSTALLED_APPS = [
-    "teaching_learning",
+    "teaching_learning", "academic_records",
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
     "corsheaders", "rest_framework", "accounts", "tenants", "institutions", "candidates", "groups", "subjects", "questions", "assessments", "attempts", "results", "audit", "academic_operations",

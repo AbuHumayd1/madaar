@@ -11,6 +11,7 @@ export const workspaceNavigation = [
     ['/app/academic', 'Academic Sessions', 'الجلسات الأكاديمية', 'clock', 'institution_settings'], ['/app/academic-periods', 'Terms / Periods', 'الفترات الدراسية', 'clock', 'institution_settings'],
     ['/app/classes', 'Classes / Cohorts', 'الفصول والمجموعات', 'layers', 'groups'], ['/app/subjects', 'Subjects', 'المواد', 'book', 'subjects'],
     ['/app/teacher-assignments', 'Teacher Assignments', 'تكليفات المعلمين', 'staff', 'institution_settings'], ['/app/enrolments', 'Enrolments', 'التسجيلات', 'users', 'institution_settings'],
+    ['/app/report-cards', 'Report Cards', 'بطاقات التقارير', 'file', 'report_cards'],
     ['/app/timetable', 'Timetable', 'الجدول الدراسي', 'clock', 'timetable'], ['/app/attendance', 'Attendance', 'الحضور', 'check', 'attendance'],
   ] },
   { id: 'assessment', label: ['Assessment', 'التقييم'], items: [['/app/questions', 'Question Bank', 'بنك الأسئلة', 'file', 'questions'], ['/app/exams', 'Assessments', 'التقييمات', 'clipboard', 'assessments'], ['/app/submissions', 'Submissions / Marking', 'التسليمات والتصحيح', 'inbox', 'submissions'], ['/app/results', 'Results', 'النتائج', 'chart', 'results']] },
@@ -43,7 +44,8 @@ export function navigationForWorkspace(role, mode, capabilities) {
   const groups = workspaceNavigation.map(group => ({ ...group, items: group.items.filter(item => (
     canAccessWorkspaceCapability(role, item[4], mode) &&
     (role !== 'teacher' || teacherPaths.has(item[0])) &&
-    (!['timetable', 'attendance'].includes(item[4]) || !capabilities || capabilities[item[4]]?.allowed === true)
+    (!['timetable', 'attendance'].includes(item[4]) || !capabilities || capabilities[item[4]]?.allowed === true) &&
+    (item[4] !== 'report_cards' || capabilities?.report_cards?.allowed === true)
   )).map(item => {
     if (role === 'teacher' && item[0] === '/app') return [item[0], 'My day', 'يومي', ...item.slice(3)]
     if (mode !== 'managed_exam') return item

@@ -15,6 +15,7 @@ const capabilityRoles = {
   submissions: submissionRoles,
   results: allWorkspaceRoles,
   reports: allWorkspaceRoles,
+  report_cards: administratorRoles,
   timetable: operationsRoles,
   attendance: operationsRoles,
   operations: operationsRoles,

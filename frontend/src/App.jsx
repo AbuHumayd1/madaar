@@ -45,6 +45,7 @@ import StudentDashboardPage from './pages/student/StudentDashboardPage.jsx'
 import StudentExamsPage from './pages/student/StudentExamsPage.jsx'
 import StudentExamPage from './pages/student/StudentExamPage.jsx'
 import StudentResultsPage from './pages/student/StudentResultsPage.jsx'
+import { StaffReportCards, StudentReportCards } from './pages/staff/ReportCardsPage.jsx'
 import { getRememberedAttemptPath, recordAttemptIntegrity, rememberActiveAttempt } from './services/attempts.js'
 import { canAccessStaffCapability, canAccessWorkspaceCapability, canPrepareWorkspace } from './utils/staffCapabilities.js'
 import { useLanguageMode } from './context/LanguageModeContext.jsx'
@@ -212,6 +213,7 @@ export default function App() {
           <Route path="exams/:assessmentId" element={<ExamDetailPage />} />
           <Route path="exams/:assessmentId/edit" element={<PreparationPage><ExamFormPage /></PreparationPage>} />
           <Route path="students" element={<CandidateManagementPage />} />
+          <Route path="report-cards" element={<StaffReportCards />} />
           {staffPages.map(([path, title, capability]) => (
             <Route key={path} path={path} element={<StaffPage title={title} capability={capability} />} />
           ))}
@@ -224,6 +226,7 @@ export default function App() {
           <Route path="exam" element={<Navigate to="/student/exams" replace />} />
           <Route path="exam/:attemptId" element={<StudentExamPage />} />
           <Route path="results" element={<StudentResultsPage />} />
+          <Route path="report-cards" element={<StudentReportCards />} />
           <Route path="*" element={<PlaceholderPage title="Page" />} />
         </Route>
 
