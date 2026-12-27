@@ -155,6 +155,43 @@ class AssessmentAPITests(APITestCase):
     def test_question_from_another_subject_rejected(self):
         self.assertEqual(self.create_assessment(questions=[{"question": self.question_other_subject.pk, "order": 1, "marks": 2}]).status_code, 400)
 
+    def test_combined_exam_accepts_mixed_subjects_and_auto_name(self):
+        self.client.force_authenticate(self.admin)
+        data = self.payload(is_combined=True, subject=None, pass_mark="0.00", questions=[
+            {"question": self.question.pk, "order": 1, "marks": "1.00"},
+            {"question": self.question_other_subject.pk, "order": 2, "marks": "1.00"},
+        ])
+        data.pop("title")
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data["is_combined"])
+        self.assertTrue(response.data["title"].startswith("Combined exam"))
+        exam = Assessment.objects.get(pk=response.data["id"])
+        self.assertEqual(exam.subject.institution_id, self.school_a.pk)
+        self.assertEqual(exam.assessment_questions.count(), 2)
+        exam.status = Assessment.Status.APPROVED
+        exam.save()
+        self.assertEqual(exam.total_marks, Decimal("2.00"))
+
+    def test_combined_exam_picker_and_batch_are_tenant_scoped(self):
+        self.client.force_authenticate(self.admin)
+        response = self.create_assessment(is_combined=True, subject=None, questions=[], pass_mark="0.00")
+        self.assertEqual(response.status_code, 201, response.data)
+        pk = response.data["id"]
+        options = self.client.get(self.url+"question-options/", {"assessment":pk})
+        self.assertEqual(options.status_code,200,options.data)
+        ids = {row["id"] for row in options.data["results"]}
+        self.assertIn(self.question.pk, ids)
+        self.assertIn(self.question_other_subject.pk, ids)
+        self.assertNotIn(self.question_b.pk, ids)
+        self.assertNotIn(self.question_draft.pk, ids)
+        add = self.url+f"{pk}/questions/add/"
+        self.assertEqual(self.client.post(add, {"questions":[self.question_b.pk]}, format="json").status_code,400)
+        self.assertEqual(self.client.post(add, {"questions":[self.question.pk]}, format="json").status_code,200)
+        self.assertEqual(self.client.post(add, {"select_all":True,"subject":self.subject_a_other.pk,"search":"","expected_count":1}, format="json").status_code,200)
+        self.assertEqual(Assessment.objects.get(pk=pk).assessment_questions.count(),2)
+        self.assertEqual(self.client.patch(self.url+f"{pk}/", {"is_combined":False},format="json").status_code,400)
+
     def test_duplicate_question_rejected(self):
         rows = [{"question": self.question.pk, "order": 1, "marks": 2}, {"question": self.question.pk, "order": 2, "marks": 3}]
         self.assertEqual(self.create_assessment(questions=rows).status_code, 400)

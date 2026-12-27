@@ -345,3 +345,61 @@
   min-height: 8rem;
   padding: 1.25rem;
 }
+
+/* Drawer is a dark navigation surface in either theme; never inherit pale
+   workspace chips or button colours into it. Keep the panel independently scrollable. */
+.institutional-shell .staff-mobile-drawer {
+  background: #182b48;
+  color: #f7fafc;
+  box-sizing: border-box;
+  max-width: min(92vw, 24rem);
+  width: min(92vw, 24rem);
+  scrollbar-width: thin;
+  scrollbar-color: #63758d #182b48;
+  overflow-x: hidden;
+}
+.institutional-shell .staff-mobile-drawer .workspace-drawer-context {
+  background: transparent;
+  border: 0;
+  padding-block: .5rem 1rem;
+  border-block-end: 1px solid #ffffff24;
+}
+.institutional-shell .staff-mobile-drawer .institution-context {
+  gap: .5rem;
+  padding: 0;
+  align-items: start;
+}
+.institutional-shell .staff-mobile-drawer .workspace-role-label {
+  color: #dbe7f5;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: .78rem;
+  white-space: normal;
+}
+.institutional-shell .staff-mobile-drawer .workspace-switcher {
+  background: #f2f5fa;
+  color: #182b48;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  border: 0;
+}
+.institutional-shell .staff-mobile-drawer .drawer-return-platform {
+  background: #dbe8fa;
+  color: #182b48;
+  border: 0;
+  min-height: 44px;
+  width: 100%;
+}
+.institutional-shell .staff-mobile-drawer .app-navigation__link {
+  color: #edf3fd;
+}
+.institutional-shell .staff-mobile-drawer .app-navigation__link.is-active {
+  background: #285746;
+  color: #fff;
+}
+.institutional-shell .staff-mobile-drawer :is(summary, .institution-context__label) { color: #dbe7f5; }
+.institutional-shell .staff-mobile-drawer .ui-drawer__header :is(.ui-drawer__title,button) { color: #f7fafc; }
+.institutional-shell .staff-mobile-drawer .ui-drawer__header button { background: transparent; }
+.institutional-shell .staff-mobile-drawer :is(a,button,select,summary):focus-visible { outline: 2px solid #adcfff; outline-offset: 2px; }

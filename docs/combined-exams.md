@@ -1,0 +1,9 @@
+# Combined exams and simpler setup
+
+Create a Quick Exam or account-based exam. Enter an exam name only if desired; if omitted the server creates a recognizable name with a date and unique suffix. Leave the subject selector on Combined exam to take one paper across several learning areas. The backend creates a tenant-owned intake subject for the existing import and reporting pipeline; existing subject exams retain their one-subject rule. The intake is not a separate exam. It may appear in the question bank and subject list.
+
+Use Upload Word questions from the saved exam's Questions page. The import opens with the exam's intake subject selected when authorized. Review the document and verify answer keys using the existing workflow; approve the imported questions in the bank. Upload another file if needed, then Return to exam. Select This exam's uploads or another authorized subject in Add Questions; approved questions from different subjects may be attached to a combined exam. Document provenance and individual question revision pins are retained. One exam has one timer, candidate assignment set, submission and result. No automatic approval or changes to existing exams. Paper sections are not separate timed papers, and per-subject grading is not introduced by this change.
+
+Subject names alone are enough in the subject editor; the API generates an internal code when omitted. Existing explicit codes remain supported. Existing assessment title remains the stored display name and is auto-generated when omitted.
+
+Cross-tenant questions, draft questions, unavailable revisions, duplicate attachments, and post-participation changes remain prohibited. The combined mode and its intake are immutable after creation. Staff question options for combined exams respect existing subject visibility. No production tests or deployments in this change.

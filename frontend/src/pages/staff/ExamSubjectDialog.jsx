@@ -38,7 +38,6 @@ export async function createExamSubject({ institutionId, name, code, signal, req
 
 export default function ExamSubjectDialog({ institutionId, subjects, t, direction, onClose, onCreated, onRefreshed }) {
   const [name, setName] = useState('')
-  const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const flight = useRef(false)
@@ -72,7 +71,7 @@ export default function ExamSubjectDialog({ institutionId, subjects, t, directio
     event.preventDefault()
     if (!name.trim()) { setError(t('Enter a subject name.')); return }
     return run(async signal => {
-      const subject = await createExamSubject({ institutionId, name, code: code.trim() || suggested, signal })
+      const subject = await createExamSubject({ institutionId, name, code: suggested, signal })
       onCreated(subject)
     })
   }
@@ -89,7 +88,6 @@ export default function ExamSubjectDialog({ institutionId, subjects, t, directio
   return <Modal open title={t('Create a subject')} dir={direction} onClose={close} canClose={!busy} closeLabel={t('Close dialog')}>
     <form className="subject-form exam-inline-subject-form" onSubmit={submit}>
       <label className="form-field">{t('Subject name')}<input className="form-control" name="subject_name" autoFocus required maxLength={160} dir="auto" disabled={busy} value={name} onChange={event => setName(event.target.value)} /></label>
-      <details className="exam-inline-subject-code"><summary>{t('Subject code (optional)')}</summary><label className="form-field">{t('Subject code')}<input className="form-control" name="subject_code" maxLength={64} dir="auto" disabled={busy} placeholder={suggested} value={code} onChange={event => setCode(event.target.value)} /></label></details>
       {error && <div role="alert" className="exam-error">{error}</div>}
       <div className="subject-form-actions">
         {error && <Button variant="secondary" disabled={busy} onClick={refresh}>{t('Refresh subjects')}</Button>}

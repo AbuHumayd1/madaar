@@ -44,7 +44,6 @@ export function SubjectCreateForm({ fields, setFields, busy, error, create, clos
     {error && <p className="form-error" role="alert">{error}</p>}
     <fieldset disabled={busy} className="subject-fields">
       <label className="form-field">{label('Subject name', 'اسم المادة')}<input className="form-control" autoFocus required maxLength={160} dir="auto" value={fields.name} onChange={event => setFields({ ...fields, name: event.target.value })} /></label>
-      <label className="form-field">{label('Subject code', 'رمز المادة')}<input className="form-control" required maxLength={64} dir="auto" value={fields.code} onChange={event => setFields({ ...fields, code: event.target.value })} /></label>
     </fieldset>
     <div className="subject-form-actions"><Button variant="outline" disabled={busy} onClick={close}>{label('Cancel', 'إلغاء')}</Button><Button type="submit" loading={busy}>{label('Create subject', 'إنشاء المادة')}</Button></div>
   </form>
@@ -57,7 +56,7 @@ function Subjects({ institutionId }) {
   const prepare = canPrepareWorkspace(currentRole, currentWorkspace.institution.workspace_mode)
   const [formOpen, setFormOpen] = useState(false)
   const [subjects, setSubjects] = useState(null)
-  const [fields, setFields] = useState({ name: '', code: '' })
+  const [fields, setFields] = useState({ name: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const submission = useRef(null)
@@ -79,7 +78,7 @@ function Subjects({ institutionId }) {
     try {
       const subject = await staffApiFetch(`subjects/?institution=${institutionId}`, { method: 'POST', body: { institution: institutionId, ...fields }, signal: submission.current.signal })
       if (submission.current.signal.aborted) return
-      setSubjects(rows => [...(rows || []), subject]); setFields({ name: '', code: '' }); setFormOpen(false)
+      setSubjects(rows => [...(rows || []), subject]); setFields({ name: '' }); setFormOpen(false)
     } catch (failure) {
       if (failure.name !== 'AbortError') setError(failure.status === 400 ? Object.values(failure.data || {}).flat().join(' ') : label('Could not create subject. Please try again.', 'تعذر إنشاء المادة. يرجى المحاولة مجددًا.'))
     } finally { if (!submission.current.signal.aborted) setBusy(false) }
