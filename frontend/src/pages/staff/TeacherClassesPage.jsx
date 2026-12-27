@@ -11,9 +11,9 @@ export function TeacherClassesView({ rows = [], loading, error, retry, capabilit
     {loading ? <p role="status">{t('Loading your classes…', 'جارٍ تحميل فصولك…')}</p> : error ? <div role="alert"><p>{t('Your classes could not be loaded. Please try again.', 'تعذر تحميل فصولك. حاول مجددًا.')}</p><Button onClick={retry}>{t('Try again', 'حاول مجددًا')}</Button></div>
       : !rows.length ? <p>{t('No active classes are assigned to you. Ask your institution administrator to review your teaching assignments.', 'لا توجد فصول نشطة مكلف بها. اطلب من مسؤول مؤسستك مراجعة تكليفاتك.')}</p>
         : <ul>{rows.map(({ group, session, assignments, learnerCount }) => <li key={`${group.id}:${session.id}`}><h2><bdi>{group.name}</bdi></h2><p><bdi>{session.name}</bdi> · <bdi>{group.code}</bdi></p><p>{[...new Set(assignments.map(row => row.subject_name))].join(' · ')}</p><p>{learnerCount} {t('learners in your authorised active enrolments', 'طلاب في تسجيلاتك النشطة المصرح بها')}</p><div className="teacher-classes__links">
-          {capabilities?.attendance?.allowed && <Link to={`/app/attendance?session=${session.id}&group=${group.id}`}>{t('Take attendance', 'تسجيل الحضور')}</Link>}
-          {capabilities?.timetable?.allowed && <Link to="/app/timetable">{t('View timetable', 'عرض الجدول')}</Link>}
-          <Link to="/app/exams">{t('View assessments', 'عرض التقييمات')}</Link>
+          {capabilities?.attendance?.allowed && <Link className="work-action-link" to={`/app/attendance?session=${session.id}&group=${group.id}`}>{t('Take attendance', 'تسجيل الحضور')}</Link>}
+          {capabilities?.timetable?.allowed && <Link className="work-action-link" to="/app/timetable">{t('View timetable', 'عرض الجدول')}</Link>}
+          <Link className="work-action-link" to="/app/exams">{t('View assessments', 'عرض التقييمات')}</Link>
         </div></li>)}</ul>}
   </section>
 }

@@ -66,7 +66,7 @@ function Detail({ institutionId, id, currentRole, workspaceMode }) {
   const actions = exam ? examWorkflowActions(currentRole, exam) : []
   const workflowButtons = actions.filter(action => action !== 'edit')
   const primary = shortcut ? 'approve-and-schedule' : actions.find(action => ['submit-review', 'approve', 'schedule'].includes(action))
-  return <section className={`exam-page${guided ? " exam-guided-page" : ""}`} dir={direction}><Link to="/app/exams">{t('Back to Exams')}</Link><ReadState state={state} t={t}>{exam && <>
+  return <section className={`exam-page${guided ? " exam-guided-page" : ""}`} dir={direction}><Link className="work-action-link work-back-link" to="/app/exams">{t('Back to Exams')}</Link><ReadState state={state} t={t}>{exam && <>
     <header className="exam-heading"><div><h1><bdi>{exam.title}</bdi></h1><p>{t(exam.status)}</p></div><div className="exam-actions">{preparation && !(guided && section === 'overview') && <Button variant="outline" onClick={() => setPreviewOpen(true)}>{t('Preview Exam')}</Button>}{preparation && actions.includes('edit') && <Button as={Link} variant="outline" to={`/app/exams/${id}/edit`}>{t('Edit')}</Button>}{preparation && !guided && workflowButtons.map(action => <Button key={action} disabled={busy} variant="outline" onClick={() => { setError(''); setConfirmation(action) }}>{t(action)}</Button>)}</div></header>
     <ExamSections section={section} administrator={administrator} preparation={preparation} guided={guided} t={t} onChange={() => setPreviewOpen(false)} />
     {section === 'overview' && <>{guided ? <>

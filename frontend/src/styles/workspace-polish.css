@@ -1,0 +1,347 @@
+/* Shared workspace visual hierarchy. This is intentionally limited to the
+   authenticated management/learning surfaces, not the live exam runner.
+   Action destinations remain real links; normal inline text and breadcrumbs
+   are not converted into fake buttons. */
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) {
+  --work-canvas: #f1f3f6;
+  --work-surface: #ffffff;
+  --work-field: #f3f5f8;
+  --work-field-line: #768395;
+  --work-tinted: #e9edf7;
+  --work-action-ink: #292d65;
+  --work-action-hover: #dce3f2;
+  --work-shadow: 0 3px 18px rgb(27 36 62 / 7%);
+  --work-selected: #e2e9fa;
+  --work-divider: #e8ebf0;
+}
+:root[data-theme="dark"] :is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) {
+  --work-canvas: #111624;
+  --work-surface: #1c2233;
+  --work-field: #252c40;
+  --work-field-line: #8c98ad;
+  --work-tinted: #303a54;
+  --work-action-ink: #e0e6ff;
+  --work-action-hover: #3c4967;
+  --work-shadow: 0 3px 18px rgb(0 0 0 / 14%);
+  --work-selected: #354565;
+  --work-divider: #2a3347;
+}
+.institutional-shell .staff-workspace,
+.institutional-shell .staff-content,
+.platform-board,
+.student-layout:not(.student-layout--exam) .student-content {
+  background: var(--work-canvas);
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(
+  .exam-panel, .cm-list, .cm-detail, .entity-card, .ic-record, .ic-profile,
+  .ic-form, .ic-empty, .panel-surface, .card:not(.gradient-card--deep),
+  .data-surface, .wd-panel, .wd-metric, .wd-journey, .wd-error,
+  .workspace-toolbar, .cm-filters, .outcome-filters, .bank-filters,
+  .platform-empty, .platform-content .exam-table-scroll,
+  .academic-operations__schedule, .academic-operations__metrics article,
+  .academic-operations__table-wrap, .learning-editor, .learning-records > li,
+  .teacher-day__section, .teacher-day__state, .teacher-classes li,
+  .academic-empty-state, .question-bank .bank-question, .question-bank .bank-section,
+  .question-bank .bank-subject, .question-bank .import-question
+) {
+  border-color: transparent;
+  border-radius: .85rem;
+  box-shadow: var(--work-shadow);
+}
+/* Flat groups within panels: spacing and soft fills, not borders inside borders. */
+:is(.institutional-shell, .platform-board) :is(
+  .exam-selectable-item, .academic-operations__record, .institution-setup-steps li,
+  .wd-upcoming > .wd-list > li, .question-bank .bank-filters
+) {
+  background: var(--work-field);
+  border-color: transparent;
+  box-shadow: none;
+}
+.institutional-shell .staff-sidebar .app-navigation__link.is-active {
+  box-shadow: none;
+}
+.institutional-shell .staff-sidebar .app-navigation__link {
+  border-color: transparent;
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(
+  .staff-topbar, .platform-header, .platform-nav, .student-topbar,
+  .wd-panel > header, .submission-assessment > header,
+  .ic-academic-context, .teacher-day__overview, .subject-related
+) {
+  border-color: transparent;
+}
+/* Filled input affordance with a clear lower edge rather than an outline on
+   every side. Retain native radios/checkboxes, validation and focus rings. */
+:is(.institutional-shell .staff-content, .platform-content, .student-content:not(.student-content--exam))
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]), select, textarea) {
+  background: var(--work-field);
+  color: var(--text);
+  border: 1px solid transparent;
+  border-block-end: 2px solid var(--work-field-line);
+  border-radius: .65rem;
+  min-height: 44px;
+  max-width: 100%;
+  font-size: 1rem;
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(input,select,textarea)[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(input,select,textarea):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(
+  .work-action-link, .workspace-action, .wd-text-link, .workspace-text-button, .platform-link,
+  .teacher-day__actions > a, .teacher-classes__links > a, .wd-quick-actions a,
+  .exam-actions > a:not(.button), .institution-setup-ready a, .student-section-heading > a
+) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-height: 44px;
+  max-width: 100%;
+  padding: .55rem .9rem;
+  border: 1px solid transparent;
+  border-radius: .65rem;
+  background: var(--work-tinted);
+  color: var(--work-action-ink);
+  font-size: .9rem;
+  font-weight: 650;
+  text-align: start;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(
+  .work-action-link, .workspace-action, .wd-text-link, .workspace-text-button, .platform-link,
+  .teacher-day__actions > a, .teacher-classes__links > a, .wd-quick-actions a,
+  .exam-actions > a:not(.button), .institution-setup-ready a, .student-section-heading > a
+):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--work-action-hover);
+  color: var(--work-action-ink);
+  text-decoration: none;
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam))
+  :is(.button--outline, .button--secondary):not(:disabled):not([aria-disabled="true"]) {
+  border-color: transparent;
+  background: var(--work-tinted);
+  color: var(--work-action-ink);
+  border-radius: .65rem;
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam))
+  :is(.button--outline, .button--secondary):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--work-action-hover);
+}
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) .button--primary {
+  border-radius: .65rem;
+}
+:is(.institutional-shell, .platform-board) .work-back-link { justify-self: start; width: fit-content; margin-block-end: .25rem; }
+.institutional-shell .subject-empty-action { background: var(--work-field); border-radius: .7rem; padding: .7rem .85rem; display: grid; gap: .5rem; justify-items: start; }
+.institutional-shell .subject-empty-action p { margin: 0; color: var(--text-muted); font-size: .87rem; }
+.institutional-shell .exam-delivery-option {
+  background: var(--work-field);
+  border: 2px solid transparent;
+  border-radius: .75rem;
+  padding: .85rem .9rem;
+}
+.institutional-shell .exam-delivery-option:has(input:checked) {
+  outline: none;
+  border-color: var(--brand);
+  background: var(--work-selected);
+}
+.institutional-shell .exam-delivery-option:focus-within { outline: 2px solid var(--brand); outline-offset: 3px; }
+.institutional-shell :is(.exam-advanced, .exam-guided-more) > summary {
+  display: list-item;
+  padding: .7rem .85rem;
+  background: var(--work-field);
+  border-radius: .65rem;
+  color: var(--text);
+}
+.institutional-shell .exam-step-number {
+  background: var(--work-field);
+  border: 0;
+}
+.institutional-shell .exam-sections a {
+  background: var(--work-field);
+  color: var(--text);
+}
+.institutional-shell .exam-sections a[aria-current="page"] {
+  background: var(--work-selected);
+  color: var(--work-action-ink);
+  font-weight: 700;
+}
+.institutional-shell .exam-sections a[aria-current="page"] .exam-step-number {
+  background: var(--work-action-ink);
+  color: var(--work-surface);
+}
+/* Table information retains alignment and scroll regions; use whitespace and
+   alternating rows instead of a grid of hairlines. */
+:is(.institutional-shell, .platform-board) :is(.exam-table, .academic-operations__table) :is(th,td) {
+  border-block-end-color: transparent;
+}
+:is(.institutional-shell, .platform-board) :is(.exam-table, .academic-operations__table) thead {
+  background: var(--work-tinted);
+}
+:is(.institutional-shell, .platform-board) :is(.exam-table, .academic-operations__table) tbody tr:nth-child(even) {
+  background: var(--work-field);
+}
+:is(.institutional-shell, .platform-board) :is(.exam-table, .academic-operations__table) tbody tr:hover {
+  background: var(--work-tinted);
+}
+:is(.institutional-shell, .platform-board) .exam-table td:first-child > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .4rem .65rem;
+  border-radius: .5rem;
+  background: var(--work-tinted);
+  color: var(--work-action-ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+.institutional-shell .cm-row { border-block-start-color: transparent; }
+.institutional-shell .cm-row:hover { background: var(--work-field); }
+.platform-board .platform-summary { border-color: transparent; }
+.platform-board .platform-summary--overview { gap: .7rem; background: transparent; border: 0; }
+.platform-board .platform-summary--overview > div { border-radius: .7rem; box-shadow: var(--work-shadow); background: var(--work-surface); }
+@media (max-width: 767px) {
+  .institutional-shell .exam-delivery-option { padding: .65rem .5rem; }
+  :is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) .work-action-link { min-height: 44px; }
+}
+
+/* The same calmer treatment for sign-in, setup and checkout. Leave the
+   marketing site and candidate exam-taking routes' established layouts alone. */
+:is(.madaar-access, .platform-signin, .checkout-page) {
+  --work-field: #f3f5f8;
+  --work-field-line: #768395;
+  --work-tinted: #e9edf7;
+  --work-action-ink: #292d65;
+  --work-action-hover: #dce3f2;
+  --work-shadow: 0 3px 18px rgb(27 36 62 / 7%);
+}
+:root[data-theme="dark"] :is(.madaar-access, .platform-signin, .checkout-page) {
+  --work-field: #252c40;
+  --work-field-line: #8c98ad;
+  --work-tinted: #303a54;
+  --work-action-ink: #e0e6ff;
+  --work-action-hover: #3c4967;
+  --work-shadow: 0 3px 18px rgb(0 0 0 / 14%);
+}
+:is(.madaar-access, .checkout-page) :is(.auth-form-wrap,.setup-form-wrap,.checkout-summary,.checkout-institution,.requested-plan),
+.platform-signin {
+  border-color: transparent;
+  box-shadow: var(--work-shadow);
+}
+:is(.madaar-access,.platform-signin) .form-control:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+  background: var(--work-field);
+  border: 1px solid transparent;
+  border-block-end: 2px solid var(--work-field-line);
+  border-radius: .65rem;
+  min-height: 44px;
+  color: var(--text);
+}
+:is(.madaar-access,.platform-signin) .form-control[aria-invalid="true"] { border-color: var(--color-error); }
+:is(.madaar-access,.platform-signin) .form-control:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+:is(.madaar-access,.checkout-page,.platform-signin) :is(
+  .setup-help a, .onboarding-plan-heading a, .onboarding-identity a,
+  .auth-help a, .checkout-links a, .platform-signin__back
+) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: .45rem .75rem;
+  border-radius: .65rem;
+  background: var(--work-tinted);
+  color: var(--work-action-ink);
+  text-decoration: none;
+  font-weight: 600;
+  line-height: 1.4;
+}
+:is(.madaar-access,.checkout-page,.platform-signin) :is(
+  .setup-help a, .onboarding-plan-heading a, .onboarding-identity a,
+  .auth-help a, .checkout-links a, .platform-signin__back
+):hover { background: var(--work-action-hover); color: var(--work-action-ink); }
+.onboarding .onboarding-plan-heading { flex-wrap: wrap; gap: .45rem; }
+:is(.institutional-shell, .platform-board, .student-layout:not(.student-layout--exam)) :is(
+  .work-action-link,.workspace-action,.wd-text-link,.workspace-text-button,.platform-link
+):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+/* Keep the header compact and the related time inputs together. */
+.institutional-shell .workspace-role-label {
+  border-color: transparent;
+  background: var(--work-field);
+}
+.institutional-shell .workspace-command-bar .managed-context.work-action-link {
+  min-height: 36px;
+  padding: .4rem .65rem;
+  font-size: .78rem;
+}
+@media (min-width: 1024px) {
+  .institutional-shell .workspace-menu-button { display: none; }
+}
+@media (min-width: 768px) {
+  .institutional-shell .exam-create-panel .exam-form { align-items: start; }
+  .institutional-shell .exam-create-panel #result-availability { grid-column: auto; }
+}
+@media (max-width: 767px) {
+  .institutional-shell .workspace-command-bar .managed-context.work-action-link { min-height: 44px; }
+}
+:is(.institutional-shell,.platform-board) :is(.platform-link,.workspace-text-button,.workspace-action):disabled {
+  color: var(--color-disabled-text);
+  background: var(--color-disabled);
+  cursor: not-allowed;
+}
+
+/* Student browsing pages had fixed light backgrounds that made dark-mode
+   text extremely faint. Use the same theme-aware surfaces as management. */
+:is(.institutional-shell,.platform-board,.student-layout:not(.student-layout--exam)) .empty-state {
+  background: var(--work-surface);
+  border-color: transparent;
+  border-radius: .85rem;
+  box-shadow: var(--work-shadow);
+}
+.student-layout:not(.student-layout--exam) :is(
+  .student-welcome, .student-welcome__identity, .student-help-strip, .portal-load-error,
+  .result-table-wrap, .student-exam-card, .student-mini-card, .student-result-mini
+) {
+  background: var(--work-surface);
+  border-color: transparent;
+  box-shadow: var(--work-shadow);
+}
+.student-layout:not(.student-layout--exam) :is(
+  .student-exam-card__facts > span, .exam-detail-facts > span, .exam-instructions,
+  .result-detail-summary > p, .result-review-item dl > div, .student-exam-tabs,
+  .result-table th
+) {
+  background: var(--work-field);
+  border-color: transparent;
+}
+.student-layout:not(.student-layout--exam) .student-exam-tabs button.is-active {
+  background: var(--work-action-ink);
+  color: var(--work-surface);
+  font-weight: 700;
+}
+.student-layout:not(.student-layout--exam) .student-section-heading > div {
+  display: grid;
+  gap: .2rem;
+}
+.student-layout:not(.student-layout--exam) .student-section-heading {
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.student-layout:not(.student-layout--exam) .student-welcome h1 {
+  font-size: clamp(1.65rem, 3vw, 2.4rem);
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.student-layout:not(.student-layout--exam) .empty-state {
+  min-height: 8rem;
+  padding: 1.25rem;
+}

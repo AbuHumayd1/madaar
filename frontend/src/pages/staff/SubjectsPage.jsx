@@ -10,7 +10,7 @@ import { canAccessWorkspaceCapability, canPrepareWorkspace } from '../../utils/s
 import './subjects.css'
 
 export function SubjectEmptyState({ t = text => text }) {
-  return <div role="status"><p>{t('No subjects have been created for this institution yet.')}</p><Link to="/app/subjects">{t('Create a subject')}</Link></div>
+  return <div className="subject-empty-action" role="status"><p>{t('No subjects have been created for this institution yet.')}</p><Link className="work-action-link" to="/app/subjects">{t('Create a subject')}</Link></div>
 }
 
 export async function listWorkspaceSubjects(institutionId, signal, request = staffApiFetch) {
