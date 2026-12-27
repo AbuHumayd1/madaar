@@ -1,4 +1,7 @@
 export const setupCopy = {
+  'Exam code, ID & PIN': 'رمز الاختبار والمعرّف ورمز الدخول',
+  'Sign in with account': 'الدخول بالحساب',
+  'Submissions, results & reports': 'التسليمات والنتائج والتقارير',
   'Advanced settings': 'إعدادات متقدمة',
   'Create & add questions': 'إنشاء وإضافة الأسئلة',
   'Continue to candidates': 'متابعة إلى المرشحين',

@@ -15,7 +15,9 @@ import { useExamCopy, useOwnerRead, ReadState, Facts } from './exam-ui.jsx'
 
 export function ExamSections({ section, administrator, preparation = true, guided = false, t, onChange }) {
   const steps = guided ? ['questions', 'candidates', ...(administrator ? ['access'] : []), 'overview'] : ['overview', ...(preparation ? ['questions'] : []), 'candidates', ...(administrator ? ['access'] : [])]
-  return <nav className="exam-sections" aria-label={t('Exam sections')}>{[...steps, 'submissions', 'results', 'reports'].map(value => <Link key={value} to={`?section=${value}`} aria-current={section === value ? 'page' : undefined} onClick={onChange}>{guided && steps.includes(value) && <span className="exam-step-number" aria-hidden="true">{steps.indexOf(value)+1}</span>}{t({ overview: guided ? 'Review & schedule' : 'Overview', questions: 'Questions', candidates: 'Candidates', access: 'Access', submissions: 'Submissions', results: 'Results', reports: 'Reports' }[value])}</Link>)}</nav>
+  const outcomes = ['submissions', 'results', 'reports']
+  const links = values => values.map(value => <Link key={value} to={`?section=${value}`} aria-current={section === value ? 'page' : undefined} onClick={onChange}>{guided && steps.includes(value) && <span className="exam-step-number" aria-hidden="true">{steps.indexOf(value)+1}</span>}{t({ overview: guided ? 'Review & schedule' : 'Overview', questions: 'Questions', candidates: 'Candidates', access: 'Access', submissions: 'Submissions', results: 'Results', reports: 'Reports' }[value])}</Link>)
+  return guided ? <nav className="exam-guided-nav" aria-label={t('Exam sections')}><div className="exam-sections exam-guided-steps">{links(steps)}</div><details className="exam-guided-more" open={outcomes.includes(section) || undefined}><summary>{t('Submissions, results & reports')}</summary><div className="exam-sections">{links(outcomes)}</div></details></nav> : <nav className="exam-sections" aria-label={t('Exam sections')}>{links([...steps, ...outcomes])}</nav>
 }
 export function canApproveAndSchedule(administrator, exam) {
   return Boolean(administrator && exam && ['draft', 'review'].includes(exam.status) && !exam.has_attempt_history &&
@@ -64,7 +66,7 @@ function Detail({ institutionId, id, currentRole, workspaceMode }) {
   const actions = exam ? examWorkflowActions(currentRole, exam) : []
   const workflowButtons = actions.filter(action => action !== 'edit')
   const primary = shortcut ? 'approve-and-schedule' : actions.find(action => ['submit-review', 'approve', 'schedule'].includes(action))
-  return <section className="exam-page" dir={direction}><Link to="/app/exams">{t('Back to Exams')}</Link><ReadState state={state} t={t}>{exam && <>
+  return <section className={`exam-page${guided ? " exam-guided-page" : ""}`} dir={direction}><Link to="/app/exams">{t('Back to Exams')}</Link><ReadState state={state} t={t}>{exam && <>
     <header className="exam-heading"><div><h1><bdi>{exam.title}</bdi></h1><p>{t(exam.status)}</p></div><div className="exam-actions">{preparation && !(guided && section === 'overview') && <Button variant="outline" onClick={() => setPreviewOpen(true)}>{t('Preview Exam')}</Button>}{preparation && actions.includes('edit') && <Button as={Link} variant="outline" to={`/app/exams/${id}/edit`}>{t('Edit')}</Button>}{preparation && !guided && workflowButtons.map(action => <Button key={action} disabled={busy} variant="outline" onClick={() => { setError(''); setConfirmation(action) }}>{t(action)}</Button>)}</div></header>
     <ExamSections section={section} administrator={administrator} preparation={preparation} guided={guided} t={t} onChange={() => setPreviewOpen(false)} />
     {section === 'overview' && <>{guided ? <>

@@ -15,7 +15,7 @@ export function ExamFields({ values, options, t, onChange, disabled, subjectLock
     if (key === 'result_visibility') return <div className="exam-wide" key={key} id="result-availability"><label>{t('Result availability')}<select className="form-control" name="result_availability" value={resultAvailability(values)} aria-describedby="result-availability-help" onChange={event => {
       const choice = resultAvailabilityChoices.find(row => row.value === event.target.value)
       onChange('result_visibility', choice.result_visibility); onChange('result_release_mode', choice.result_release_mode)
-    }}>{resultAvailabilityChoices.map(choice => <option key={choice.value} value={choice.value}>{t(choice.label)}</option>)}</select></label><p id="result-availability-help">{t('When should candidates see their results?')} {t(resultAvailabilityExplanation(values))}</p></div>
+    }}>{resultAvailabilityChoices.map(choice => <option key={choice.value} value={choice.value}>{t(choice.label)}</option>)}</select></label>{compact ? <small id="result-availability-help">{t(resultAvailabilityExplanation(values))}</small> : <p id="result-availability-help">{t('When should candidates see their results?')} {t(resultAvailabilityExplanation(values))}</p>}</div>
     if (key === 'show_score_immediately') return <div className="exam-wide" key={key}><label className="exam-checkbox"><input name={key} type="checkbox" checked={Boolean(values[key])} onChange={event => onChange(key, event.target.checked)} aria-describedby="immediate-score-help" />{t('Show score immediately after submission')}</label><p id="immediate-score-help">{t('Candidates see only their score after submitting. Grades, pass/fail status, answers and full results remain hidden until results are released.')}</p></div>
     const name = labels[key]
     if (key === 'subject' && options.subjects.length === 0) return <div key={key}><SubjectEmptyState t={t} /></div>
@@ -27,7 +27,7 @@ export function ExamFields({ values, options, t, onChange, disabled, subjectLock
     const numeric = ['duration_minutes', 'pass_mark', 'attempt_limit'].includes(key)
     return <label key={key}>{t(name)}<input {...props} type={['start_at', 'end_at'].includes(key) ? 'datetime-local' : numeric ? 'number' : 'text'} min={key === 'pass_mark' ? 0 : numeric ? 1 : undefined} step={key === 'pass_mark' ? '.01' : numeric ? '1' : undefined} required={['title', 'duration_minutes', 'pass_mark', 'attempt_limit'].includes(key)} maxLength={key === 'title' ? 200 : undefined} /></label>
   }
-  const essentials = ['title', 'subject', 'duration_minutes', 'start_at', 'end_at', 'result_visibility', 'show_score_immediately']
+  const essentials = ['title', 'subject', 'duration_minutes', 'start_at', 'end_at', 'result_visibility']
   return <fieldset disabled={disabled} className="exam-form"><legend>{t('Exam configuration')}</legend>{compact ? <>
     {essentials.map(field)}
     <details className="exam-wide exam-advanced" onInvalid={event => { event.currentTarget.open = true }}><summary>{t('Advanced settings')}</summary><div className="exam-form">{Object.keys(defaults).filter(key => !essentials.includes(key)).map(field)}</div></details>
@@ -35,7 +35,7 @@ export function ExamFields({ values, options, t, onChange, disabled, subjectLock
 }
 export function DeliveryChoice({ t, onChoose, delivery, disabled }) {
   return <fieldset className="exam-delivery-choice" disabled={disabled}><legend>{t('How will candidates enter this exam?')}</legend>
-    <div className="exam-delivery-options">{[['quick_exam', 'Quick Exam', 'Candidates use Exam Code + Candidate ID + PIN.'], ['account_login', 'Through their account', 'Candidates sign in using their platform account.']].map(([value, label, description]) =>
+    <div className="exam-delivery-options">{[['quick_exam', 'Quick Exam', 'Exam code, ID & PIN'], ['account_login', 'Through their account', 'Sign in with account']].map(([value, label, description]) =>
       <label className="exam-delivery-option" key={value}><input type="radio" name="delivery" required checked={delivery === value} onChange={() => onChoose(value)} /><span><strong>{t(label)}</strong><small>{t(description)}</small></span></label>)}</div><small>{t('Delivery method is fixed when the exam is created.')}</small>
   </fieldset>
 }
@@ -74,7 +74,7 @@ export function Form({ institutionId, id }) {
     } catch (failure) { if (alive.current) setError(examError(failure)) }
     finally { pending.current = false; if (alive.current) setBusy(false) }
   }
-  return <section className="exam-page" dir={direction}><Link to={id ? `/app/exams/${id}` : '/app/exams'}>{t('Back to Exams')}</Link><h1>{t(id ? 'Edit Exam' : 'Create Exam')}</h1>{id && <p>{t(state.data?.exam?.delivery_mode === 'quick_exam' ? 'Quick Exam' : 'Through their account')}</p>}<ReadState state={state} t={t}>{state.data && <>{blocked ? <p role="alert">{t('Only drafts without attempt history can be edited.')}</p> : <><form className="exam-panel exam-create-panel" onSubmit={save}>{!id && <DeliveryChoice t={t} onChoose={setDelivery} delivery={delivery} disabled={busy} />}<ExamFields compact values={values} options={state.data.options} t={t} disabled={busy} subjectLocked={state.data.exam?.question_count > 0} onChange={(key, value) => setValues(previous => ({ ...previous, [key]: value }))} />{error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions"><Button type="submit" loading={busy}>{t(id ? 'Save exam' : 'Create & add questions')}</Button></div></form>{id && <div className="exam-actions"><Link to={`/app/exams/${id}?section=questions`}>{t('Manage Questions')}</Link><Link to={`/app/exams/${id}?section=candidates`}>{t('Manage Candidates')}</Link></div>}</>}</>}</ReadState></section>
+  return <section className="exam-page exam-create-page" dir={direction}><Link to={id ? `/app/exams/${id}` : '/app/exams'}>{t('Back to Exams')}</Link><h1>{t(id ? 'Edit Exam' : 'Create Exam')}</h1>{id && <p>{t(state.data?.exam?.delivery_mode === 'quick_exam' ? 'Quick Exam' : 'Through their account')}</p>}<ReadState state={state} t={t}>{state.data && <>{blocked ? <p role="alert">{t('Only drafts without attempt history can be edited.')}</p> : <><form className="exam-panel exam-create-panel" onSubmit={save}>{!id && <DeliveryChoice t={t} onChoose={setDelivery} delivery={delivery} disabled={busy} />}<ExamFields compact values={values} options={state.data.options} t={t} disabled={busy} subjectLocked={state.data.exam?.question_count > 0} onChange={(key, value) => setValues(previous => ({ ...previous, [key]: value }))} />{error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions"><Button type="submit" loading={busy}>{t(id ? 'Save exam' : 'Create & add questions')}</Button></div></form>{id && <div className="exam-actions"><Link to={`/app/exams/${id}?section=questions`}>{t('Manage Questions')}</Link><Link to={`/app/exams/${id}?section=candidates`}>{t('Manage Candidates')}</Link></div>}</>}</>}</ReadState></section>
 }
 export default function ExamFormPage() {
   const { currentWorkspace } = useWorkspace()

@@ -68,7 +68,7 @@ test('locked exams group eligibility and zero missing credentials disable bulk g
   let nodes=draw({exam:{...exam,status:'scheduled'}});nodes=draw({exam:{...exam,status:'scheduled'}})
   assert.equal(generation(nodes).props.disabled,true)
   f.credentials={...f.credentials,generatable_count:0}
-  assert.equal(generation(draw()).props.disabled,true)
+  assert.equal(generation(draw()),undefined)
   nodes=draw({exam:{...exam,candidate_access:'assigned_group',quick_access_configured:false,delivery_mode:'account_login'}})
   assert.ok(!nodes.some(n=>n.type==='input'&&n.props.type==='radio'))
   assert.equal(generation(nodes),undefined)
