@@ -1,0 +1,50 @@
+.insights { gap: 1rem; }
+.insights header h1 { margin: 0; overflow-wrap: anywhere; }
+.insights header p { margin: .25rem 0 0; color: var(--color-muted); }
+.insights h2 { margin-block: 0 .75rem; font-size: 1.05rem; }
+.insight-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .6rem; margin: 0; }
+.insight-metrics div { padding: .75rem .9rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: .75rem; }
+.insight-metrics dt { color: var(--color-muted); font-size: .8rem; }
+.insight-metrics dd { margin: .2rem 0 0; font-size: 1.45rem; font-weight: 700; }
+.insight-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
+.insight-bar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 3.5rem; gap: .6rem; align-items: center; margin-block: .45rem; font-size: .875rem; }
+.insight-bar__label { overflow-wrap: anywhere; }
+.insight-bar__value { text-align: end; }
+.insight-bar__track { display: block; height: .5rem; border-radius: 1rem; background: var(--color-surface-alt); border: 1px solid var(--color-border); overflow: hidden; }
+.insight-bar__track i { display: block; height: 100%; background: var(--color-primary); }
+.insight-bar__track i.is-weak { background: var(--color-error); }
+.insight-actions { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.insight-actions li { padding: .65rem .8rem; border-inline-start: 4px solid var(--color-primary); background: var(--color-surface-alt); border-radius: .4rem; }
+.insight-actions li.is-high { border-inline-start-color: var(--color-error); }
+.insight-actions li.is-medium { border-inline-start-color: var(--color-warning); }
+.insight-questions { display: grid; gap: .75rem; }
+.insight-questions header, .insight-record header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+.insight-questions h3 { margin: 0; font-size: 1rem; }
+.insight-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.insight-meta { color: var(--color-muted); font-size: .85rem; }
+.insight-flags { display: flex; flex-wrap: wrap; gap: .35rem; }
+.insight-flag { display: inline-block; padding: .15rem .55rem; border: 1px solid var(--color-border); border-radius: 1rem; font-size: .8rem; background: var(--color-surface-alt); }
+.insight-flag.is-high { background: var(--color-error-bg); color: var(--color-error); }
+.insight-flag.is-medium { background: var(--color-warning-bg); }
+.insight-option { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 5rem; gap: .6rem; align-items: center; margin-block: .35rem; font-size: .9rem; overflow-wrap: anywhere; }
+.insight-option.is-correct { font-weight: 600; }
+.insight-option.is-correct .insight-bar__track i { background: var(--color-success); }
+.insight-option > span:last-child { text-align: end; }
+.insight-search { display: flex; flex-wrap: wrap; gap: .5rem; }
+.insight-search .form-control { flex: 1 1 14rem; min-width: 0; }
+.insights .form-control { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); border-radius: .5rem; padding: .6rem .7rem; max-width: 100%; }
+.insight-form { display: grid; gap: .75rem; min-width: 0; }
+.insight-form label { display: grid; gap: .3rem; min-width: 0; }
+.insight-form fieldset { border: 1px solid var(--color-border); border-radius: .5rem; min-width: 0; }
+.insight-form .insight-check { display: flex; gap: .5rem; align-items: center; }
+.insight-form > button { justify-self: start; }
+.insight-record { padding-block: .75rem; border-bottom: 1px solid var(--color-divider); overflow-wrap: anywhere; }
+.insight-timeline small { display: block; color: var(--color-muted); }
+.insights .insight-table td:first-child { min-width: 9rem; }
+.insights .insight-table small { display: block; color: var(--color-muted); }
+.insights .exam-sections a[aria-current="page"] { background: var(--color-surface-alt); color: var(--color-text); border: 1px solid var(--color-border); }
+@media (max-width: 600px) {
+  .insight-bar, .insight-option { grid-template-columns: minmax(0, 1fr) auto; }
+  .insight-bar__track { grid-column: 1 / -1; grid-row: 2; }
+  .insight-option .insight-bar__track { grid-column: 1 / -1; grid-row: 2; }
+}

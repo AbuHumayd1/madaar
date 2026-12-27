@@ -10,6 +10,7 @@ from audit.models import AuditEvent
 from audit.services import record_event
 from questions.models import Question
 from institutions.workspace_access import require_result_release
+from intelligence.grading import apply_adjustments
 from .grading import grade_for_percentage
 from .models import Result, ResultQuestion
 
@@ -73,7 +74,7 @@ def _eligible_for_immediate_publish(attempt, now):
 
 
 @transaction.atomic
-def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None):
+def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None, allow_publish=True):
     now = now or timezone.now()
     try:
         attempt = locked_get(Attempt.objects.select_related("assessment", "candidate", "institution"), pk=attempt_id)
@@ -85,12 +86,10 @@ def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None):
     _authorize_actor(actor, attempt.institution_id, {"platform_admin", "institution_admin", "examiner"})
     rows = list(AttemptQuestion.objects.filter(attempt=attempt).select_related("question").prefetch_related("question__options").order_by("order", "id"))
     total = sum((Decimal(row.marks_available or 0) for row in rows), Decimal("0.00"))
-    obtained = Decimal("0.00")
-    marks = []
-    for row in rows:
-        state, value, note = _question_mark(attempt, row)
-        obtained += value
-        marks.append((row, state, value, note))
+    marks = [(row, *_question_mark(attempt, row)) for row in rows]
+    # Approved moderation/regrade decisions survive every later re-mark.
+    marks = apply_adjustments(attempt, marks)
+    obtained = sum((value for _, _, value, _ in marks), Decimal("0.00"))
     percentage = ((obtained * Decimal("100")) / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if total > 0 else Decimal("0.00")
     passed = total > 0 and obtained >= Decimal(attempt.pass_mark_snapshot or 0)
     result, _ = Result.objects.select_for_update().get_or_create(
@@ -112,7 +111,7 @@ def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None):
     result.passed = passed
     was_published = result.status == Result.Status.PUBLISHED
     if result.status not in (Result.Status.PUBLISHED, Result.Status.WITHHELD):
-        if (attempt.assessment.result_release_mode == attempt.assessment.ResultReleaseMode.IMMEDIATE
+        if (allow_publish and attempt.assessment.result_release_mode == attempt.assessment.ResultReleaseMode.IMMEDIATE
                 and _eligible_for_immediate_publish(attempt, publication_at or now)):
             result.status = Result.Status.PUBLISHED
             result.published_at = now

@@ -31,7 +31,7 @@ INSTALLED_APPS = [
     "teaching_learning",
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "corsheaders", "rest_framework", "accounts", "tenants", "institutions", "candidates", "groups", "subjects", "questions", "assessments", "attempts", "results", "audit", "academic_operations",
+    "corsheaders", "rest_framework", "accounts", "tenants", "institutions", "candidates", "groups", "subjects", "questions", "assessments", "attempts", "results", "audit", "academic_operations", "intelligence",
 ]
 MIDDLEWARE = [
     "config.benchmark_observability.BenchmarkObservabilityMiddleware",
@@ -77,7 +77,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": ["config.throttles.BenchmarkAwareAnonRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {"anon": "120/hour", "auth_login": "10/minute", "auth_register": "10/minute", "workspace_create": "10/hour", "attempt_start": "300/hour",
                                "candidate_provision": "30/hour", "quick_exam_admin": "60/hour", "attempt_submit": "60/minute", "attempt_integrity": "120/hour",
-                               "result_mark": "60/minute", "result_publish": "60/minute", "result_withhold": "60/minute",
+                               "result_mark": "60/minute", "insight_write": "120/minute", "result_publish": "60/minute", "result_withhold": "60/minute",
                                "teacher_create": "10/hour", "teacher_password_reset": "10/hour"},
 }
 EXAM_INTEGRITY_INTERRUPTION_LIMIT = max(1, int(os.getenv("EXAM_INTEGRITY_INTERRUPTION_LIMIT", "3")))

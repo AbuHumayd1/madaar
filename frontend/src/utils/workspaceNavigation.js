@@ -14,7 +14,7 @@ export const workspaceNavigation = [
     ['/app/timetable', 'Timetable', 'الجدول الدراسي', 'clock', 'timetable'], ['/app/attendance', 'Attendance', 'الحضور', 'check', 'attendance'],
   ] },
   { id: 'assessment', label: ['Assessment', 'التقييم'], items: [['/app/questions', 'Question Bank', 'بنك الأسئلة', 'file', 'questions'], ['/app/exams', 'Assessments', 'التقييمات', 'clipboard', 'assessments'], ['/app/submissions', 'Submissions / Marking', 'التسليمات والتصحيح', 'inbox', 'submissions'], ['/app/results', 'Results', 'النتائج', 'chart', 'results']] },
-  { id: 'insights', label: ['Insights', 'الرؤى'], items: [['/app/reports', 'Reports', 'التقارير', 'chart', 'reports']] },
+  { id: 'insights', label: ['Insights', 'الرؤى'], items: [['/app/insights', 'Assessment Insights', 'تحليلات التقييم', 'chart', 'insights'], ['/app/reports', 'Reports', 'التقارير', 'chart', 'reports']] },
   { id: 'administration', label: ['Administration', 'الإدارة'], items: [['/app/settings', 'Institution Settings', 'إعدادات المؤسسة', 'settings', 'institution_settings']] },
 ]
 export function navigationForWorkspace(role, mode, capabilities) {
@@ -25,6 +25,7 @@ export function navigationForWorkspace(role, mode, capabilities) {
       ['/app/timetable', 'My Timetable', 'جدولي', 'clock', 'timetable'],
       ['/app/attendance', 'Attendance', 'الحضور', 'check', 'attendance'],
       ['/app/exams', 'Assessments', 'التقييمات', 'clipboard', 'assessments'],
+      ['/app/insights', 'Assessment Insights', 'تحليلات التقييم', 'chart', 'insights'],
     ].filter(item => canAccessWorkspaceCapability(role, item[4], mode) &&
       (!['timetable', 'attendance'].includes(item[4]) || !capabilities || capabilities[item[4]]?.allowed === true))
     if (mode !== 'managed_exam' && capabilities?.curriculum?.allowed === true) items.push(

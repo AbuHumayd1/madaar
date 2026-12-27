@@ -1,4 +1,5 @@
 export const outcomesCopy = {
+  'Marked using a correction approved after the examination.': 'صُحِّح وفق تصحيح اعتُمد بعد الاختبار.',
   'Insights': 'الرؤى', 'Assessment': 'التقييم',
   'Participation & attention': 'المشاركة والمتابعة', 'Who has participated and what needs attention?': 'من شارك وما الذي يحتاج إلى متابعة؟',
   'Outcomes & publication': 'النتائج والنشر', 'What outcomes are ready, and what has been published?': 'ما النتائج الجاهزة وما الذي نُشر؟',

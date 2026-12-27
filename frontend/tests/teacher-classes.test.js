@@ -15,7 +15,7 @@ await server.close()
 test('teacher navigation is dedicated while administrator groups and role switching remain intact', () => {
   const snapshot = JSON.stringify(workspaceNavigation)
   const teacher = navigationForWorkspace('teacher', 'full_workspace').flatMap(group => group.items)
-  assert.deepEqual(teacher.map(row => row[1]), ['My Teaching Day', 'My Classes', 'My Timetable', 'Attendance', 'Assessments', 'Teaching & Learning', 'Account & Settings'])
+  assert.deepEqual(teacher.map(row => row[1]), ['My Teaching Day', 'My Classes', 'My Timetable', 'Attendance', 'Assessments', 'Assessment Insights', 'Teaching & Learning', 'Account & Settings'])
   assert.equal(teacher.at(-1)[0], '/account/password')
   const admin = navigationForWorkspace('institution_admin', 'full_workspace').flatMap(group => group.items)
   assert.ok(admin.some(row => row[0] === '/app/staff'))

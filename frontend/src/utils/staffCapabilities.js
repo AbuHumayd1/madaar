@@ -15,6 +15,7 @@ const capabilityRoles = {
   submissions: submissionRoles,
   results: allWorkspaceRoles,
   reports: allWorkspaceRoles,
+  insights: allWorkspaceRoles,
   timetable: operationsRoles,
   attendance: operationsRoles,
   operations: operationsRoles,
@@ -35,7 +36,7 @@ export function examWorkflowActions(role, exam) {
 }
 export function canManageQuickAccess(role) { return administratorRoles.has(role) }
 
-export const managedCapabilities = new Set(['dashboard', 'assessments', 'candidates', 'submissions', 'results', 'reports'])
+export const managedCapabilities = new Set(['dashboard', 'assessments', 'candidates', 'submissions', 'results', 'reports', 'insights'])
 export function canAccessWorkspaceCapability(role, capability, workspaceMode) {
   if (role === 'platform_admin' && capability === 'subjects') return true
   return canAccessStaffCapability(role, capability) && (workspaceMode !== 'managed_exam' || managedCapabilities.has(capability))

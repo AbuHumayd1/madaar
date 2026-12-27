@@ -41,6 +41,9 @@ import ExamDetailPage from './pages/staff/ExamDetailPage.jsx'
 import ExamFormPage from './pages/staff/ExamFormPage.jsx'
 import CandidatesPage from './pages/staff/CandidatesPage.jsx'
 import OutcomesCentrePage from './pages/staff/OutcomesCentrePage.jsx'
+import InsightsPage from './pages/staff/insights/InsightsPage.jsx'
+import ExamInsightPage from './pages/staff/insights/ExamInsightPage.jsx'
+import LearnerInsightPage from './pages/staff/insights/LearnerInsightPage.jsx'
 import StudentDashboardPage from './pages/student/StudentDashboardPage.jsx'
 import StudentExamsPage from './pages/student/StudentExamsPage.jsx'
 import StudentExamPage from './pages/student/StudentExamPage.jsx'
@@ -150,6 +153,12 @@ function CandidateManagementPage() {
   return <CandidatesPage />
 }
 
+function InsightRoute({ children }) {
+  const { currentRole, currentWorkspace } = useWorkspace()
+  if (!canAccessWorkspaceCapability(currentRole, 'insights', currentWorkspace?.institution.workspace_mode)) return <Navigate to="/app" replace />
+  return children
+}
+
 function PreparationPage({ children }) {
   const { currentRole, currentWorkspace } = useWorkspace()
   const mode = currentWorkspace?.institution.workspace_mode
@@ -212,6 +221,9 @@ export default function App() {
           <Route path="exams/:assessmentId" element={<ExamDetailPage />} />
           <Route path="exams/:assessmentId/edit" element={<PreparationPage><ExamFormPage /></PreparationPage>} />
           <Route path="students" element={<CandidateManagementPage />} />
+          <Route path="insights" element={<InsightRoute><InsightsPage /></InsightRoute>} />
+          <Route path="insights/exams/:assessmentId" element={<InsightRoute><ExamInsightPage /></InsightRoute>} />
+          <Route path="insights/learners/:candidateId" element={<InsightRoute><LearnerInsightPage /></InsightRoute>} />
           {staffPages.map(([path, title, capability]) => (
             <Route key={path} path={path} element={<StaffPage title={title} capability={capability} />} />
           ))}

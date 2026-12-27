@@ -193,6 +193,12 @@ def submission_detail(assessment, attempt):
             "marks_obtained": marked.marks_obtained if marked else None,
             "status": marked.status if marked else "not_marked",
         })
+    from intelligence.models import GradingAdjustment
+    corrected = set(GradingAdjustment.objects.filter(
+        assessment=assessment, status=GradingAdjustment.Status.APPLIED,
+    ).filter(Q(attempt=None) | Q(attempt=attempt)).values_list("question_id", flat=True))
+    for row, question in zip(rows, questions):
+        row["corrected_after_review"] = question.question_id in corrected
     now = timezone.now()
     return {"exam": assessment.title, "candidate": candidate_row(attempt.candidate, attempt,
             assessment_window_state(assessment, now) == "ended", now), "questions": rows}
