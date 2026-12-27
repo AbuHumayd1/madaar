@@ -264,14 +264,14 @@ test('expired retrieval has explicit localized error and completed reload cannot
 })
 
 
-test('inline subject creation stays in review and uses current required name/code fields',()=>{
+test('inline subject creation stays in review and requires only a subject name',()=>{
  const review=html(ImportReview,{preview,t,busy:false,onChange:()=>{},onCreateSubject:()=>{},subjects:[]})
  assert.match(review,/\+ Create new subject/)
  const form=html(CreateSubjectForm,{t,busy:false,onCreate:()=>{},onCancel:()=>{}})
- for(const label of ['Create new subject','Subject name','Subject code','Create &amp; Select','Cancel'])assert.ok(form.includes(label))
- assert.equal((form.match(/<input/g)||[]).length,2)
- assert.equal((form.match(/required=""/g)||[]).length,2)
- assert.match(form,/maxLength="160"/);assert.match(form,/maxLength="64"/)
+ for(const label of ['Create new subject','Subject name','Create &amp; Select','Cancel'])assert.ok(form.includes(label))
+ assert.equal((form.match(/<input/g)||[]).length,1)
+ assert.equal((form.match(/required=""/g)||[]).length,1)
+ assert.match(form,/maxLength="160"/);assert.doesNotMatch(form,/Subject code|maxLength="64"/)
  assert.match(form,/dir="auto"/);assert.doesNotMatch(form,/<a /)
  assert.match(html(CreateSubjectForm,{t,busy:true}),/<fieldset disabled=""/)
 })
@@ -352,4 +352,15 @@ test('bank consumes every server page and keeps institution context',async()=>{
 test('completed history renders detected excluded and imported counts',()=>{
  const markup=html(CompletedImport,{receipt:{original_parsed_count:9,excluded_count:2,imported_count:7},t})
  assert.match(markup,/9 Questions detected/);assert.match(markup,/2 Excluded/);assert.match(markup,/7 Imported/)
+})
+
+test('name-only import subject posts no code and retains server-selected subject',async()=>{
+ const calls=[]
+ const subject={id:21,institution:3,name:'Camp exam uploads',code:'SUB-generated'}
+ const updated={...preview,subject_id:21}
+ const result=await createImportSubject({preview,institutionId:3,fields:{name:'Camp exam uploads'},
+  fetch:async(path,options)=>{calls.push([path,options]);return path==='subjects/'?subject:updated}})
+ assert.deepEqual(calls[0][1].body,{institution:3,name:'Camp exam uploads'})
+ assert.equal(calls[1][1].body.metadata.subject,21)
+ assert.equal(result.preview,updated)
 })
