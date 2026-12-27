@@ -4,6 +4,8 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_datetime
+from collections.abc import Mapping
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, NotFound, ValidationError
@@ -50,7 +52,7 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
             "create": CanManageAssessment, "update": CanManageAssessment,
             "partial_update": CanManageAssessment, "destroy": CanDeleteAssessment,
             "submit_review": CanManageAssessment, "request_changes": CanReviewAssessment,
-            "approve": CanApproveAssessment, "schedule": CanApproveAssessment,
+            "approve": CanApproveAssessment, "schedule": CanApproveAssessment, "approve_and_schedule": CanApproveAssessment,
             "reopen": CanApproveAssessment, "archive": CanApproveAssessment,
         }
         return [classes.get(self.action, CanAccessAssessments)()]
@@ -220,7 +222,7 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
         return response
 
     @transaction.atomic
-    def _transition(self, assessment, allowed, target, *, reviewer=False, approver=False, schedule=False):
+    def _transition(self, assessment, allowed, target, *, reviewer=False, approver=False, schedule=False, audit_action=None):
         assessment = Assessment.objects.select_for_update().get(pk=assessment.pk, institution=self.institution())
         if assessment.status not in allowed:
             raise ValidationError({"status": f"Cannot transition {assessment.status} to {target}."})
@@ -246,7 +248,7 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
             assessment.save(update_fields=fields)
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
-        event_type = {"approved": "assessment_approved", "scheduled": "assessment_scheduled"}.get(target)
+        event_type = audit_action or {"approved": "assessment_approved", "scheduled": "assessment_scheduled"}.get(target)
         event_type = event_type or {"submit_review": "assessment_review_submitted", "request_changes": "assessment_changes_requested",
                                     "reopen": "assessment_reopened", "archive": "assessment_archived"}[self.action]
         audit_assessment(assessment, self.request.user, event_type, previous_status=previous_status, status=target)
@@ -268,6 +270,44 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], permission_classes=[CanApproveAssessment])
     def schedule(self, request, pk=None):
         return self._transition(self.get_object(), {Assessment.Status.APPROVED}, Assessment.Status.SCHEDULED, schedule=True)
+
+    @action(detail=True, methods=["post"], url_path="approve-and-schedule",
+            permission_classes=[CanApproveAssessment])
+    @transaction.atomic
+    def approve_and_schedule(self, request, pk=None):
+        """Explicit administrator shortcut; every existing transition and audit remains."""
+        assessment = Assessment.objects.select_for_update().get(
+            pk=self.get_object().pk, institution=self.institution())
+        if not isinstance(request.data, Mapping) or set(request.data) != {"expected_updated_at", "expected_status"}:
+            raise ValidationError({"detail": "Review the current exam before confirming."})
+        try:
+            expected = parse_datetime(request.data["expected_updated_at"])
+        except (TypeError, ValueError):
+            expected = None
+        if (expected != assessment.updated_at or request.data["expected_status"] != assessment.status
+                or assessment.status not in {Assessment.Status.DRAFT, Assessment.Status.REVIEW}):
+            raise ValidationError({"detail": "Exam preparation has changed. Refresh and review it again."})
+        if assessment.attempts.exists():
+            raise ValidationError({"status": "An exam with attempt history cannot use this shortcut."})
+        if assessment.uses_quick_delivery:
+            from .models import QuickExamConfiguration
+            from .quick_services import credential_counts
+            config = QuickExamConfiguration.objects.filter(assessment=assessment, enabled=True).first()
+            counts = credential_counts(config) if config else None
+            if not counts or not counts["assigned_count"] or counts["needed_count"]:
+                raise ValidationError({"detail": "Finish Quick Exam credentials in Access before scheduling."})
+        if assessment.status == Assessment.Status.DRAFT:
+            # Existing write permission is a subset of administrator authority;
+            # make it explicit and retain the individual workflow for other roles.
+            if not CanManageAssessment().has_object_permission(request, self, assessment):
+                from rest_framework.exceptions import PermissionDenied
+                raise PermissionDenied("You cannot submit this exam for review.")
+            self._transition(assessment, {Assessment.Status.DRAFT}, Assessment.Status.REVIEW,
+                             audit_action="assessment_review_submitted")
+        self._transition(assessment, {Assessment.Status.REVIEW}, Assessment.Status.APPROVED,
+                         reviewer=True, approver=True)
+        return self._transition(assessment, {Assessment.Status.APPROVED}, Assessment.Status.SCHEDULED,
+                                schedule=True)
 
     @action(detail=True, methods=["post"], permission_classes=[CanApproveAssessment])
     def reopen(self, request, pk=None):

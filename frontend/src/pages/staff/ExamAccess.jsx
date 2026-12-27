@@ -22,6 +22,11 @@ export function downloadCredentialSheet(blob) {
     try { link.click() } finally { link.remove() }
   } finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
 }
+export function suggestExamCode() {
+  if (!globalThis.crypto?.getRandomValues) return ''
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(4))
+  return 'EXAM-' + Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('').toUpperCase()
+}
 export default function ExamAccess({ institutionId, exam, t, direction, onUpdate }) {
   const [revision, setRevision] = useState(0)
   const [page, setPage] = useState(1)
@@ -46,7 +51,10 @@ export default function ExamAccess({ institutionId, exam, t, direction, onUpdate
   const editable = exam.status === 'draft' && !exam.has_attempt_history
   const specific = ['specific_candidates', 'access_code'].includes(exam.candidate_access)
   const configuration = useOwnerRead(`${institutionId}:${exam.id}:config:${exam.quick_access_configured}:${revision}`, signal => exam.quick_access_configured ? examRequest(institutionId, `${exam.id}/quick-access/`, { signal }) : Promise.resolve(null))
-  useEffect(() => { setCode(configuration.data?.exam_code || ''); setEnabled(configuration.data?.enabled ?? true) }, [configuration.data])
+  useEffect(() => {
+    if (configuration.data) { setCode(configuration.data.exam_code); setEnabled(configuration.data.enabled) }
+    else if (!exam.quick_access_configured && configuration.data === null) setCode(previous => previous || suggestExamCode())
+  }, [configuration.data, exam.quick_access_configured])
   const credentials = useOwnerRead(`${institutionId}:${exam.id}:credentials:${exam.quick_access_configured}:${revision}:${page}`, signal => exam.quick_access_configured ? examRequest(institutionId, `${exam.id}/quick-access/credentials/`, { signal }, { page: String(page) }) : Promise.resolve({ results: [], count: 0 }))
   const eligibility = useOwnerRead(`${institutionId}:${exam.id}:access-eligibility:${revision}`, signal => examRequest(institutionId, `${exam.id}/eligibility/`, { signal }))
   const assigned = credentials.data?.assigned_count ?? eligibility.data?.eligible_count ?? eligibility.data?.count ?? 0
@@ -80,13 +88,13 @@ export default function ExamAccess({ institutionId, exam, t, direction, onUpdate
     <section className="exam-panel"><h2>{t('Access')}</h2>
       <h3>{t(quick ? 'Quick Exam' : 'Through their account')}</h3>
       <p>{t(quick ? 'Candidates use Exam Code + Candidate ID + PIN.' : 'Candidates sign in using their platform account.')}</p>
-      {quick && <p>{t('Quick Exam candidates do not need platform accounts.')}</p>}
-      <p>{t('Delivery method is fixed when the exam is created.')}</p>
+
+      <small>{t('Delivery method is fixed when the exam is created.')}</small>
       <ReadState state={eligibility} t={t}>{eligibility.data && <p>{t('Candidate eligibility')}: {assigned} {t(specific ? 'specific candidates assigned' : 'group candidates eligible')}</p>}</ReadState>
       <Link to="?section=candidates">{t('Manage Candidates')}</Link>
     </section>
     {quick && specific && <section className="exam-panel"><h2>{t('Quick Exam access')}</h2>
-      {!exam.quick_access_configured && <p>{t('Save the Exam Code before generating credentials.')}</p>}
+
       <ReadState state={configuration} t={t}>
         {configuration.data && <p>{t('Exam Code')}: <bdi>{configuration.data.exam_code}</bdi></p>}
         <form className="exam-form" onSubmit={event => { event.preventDefault(); mutate('', { exam_code: code, enabled }, 'PUT') }}>
@@ -95,7 +103,7 @@ export default function ExamAccess({ institutionId, exam, t, direction, onUpdate
           <Button type="submit" loading={busy} disabled={busy || (!editable && !exam.quick_access_configured)}>{t('Save configuration')}</Button>
         </form>
       </ReadState>
-      <p>{t('Credential validity is separate from the exam workflow and availability window.')}</p>
+
     </section>}
     {error && <p role="alert" className="exam-error">{t(error)}</p>}
     <PinDisclosure disclosure={disclosure} t={t} onDismiss={() => dispatchDisclosure({ type: 'dismiss' })} />
@@ -108,12 +116,13 @@ export default function ExamAccess({ institutionId, exam, t, direction, onUpdate
         <p>{assigned} {t('candidates assigned')}</p><p>{credentials.data.generated_count ?? 0} {t('credentials generated')}</p>
         <p>{credentials.data.needed_count ?? assigned} {t('candidates need credentials')}</p>
         {credentials.data.reset_needed_count > 0 && <p>{credentials.data.reset_needed_count} {t('existing credentials need an explicit Reset PIN.')}</p>}
-        <Button loading={busy} disabled={busy || !editable || !exam.quick_access_configured || !configuration.data?.enabled || !missing || Boolean(currentSheet)} onClick={generate}>{t('Generate credentials for')} {missing} {t('candidates')}</Button>
+        <div className="exam-prepare-actions">{missing > 0 && <Button loading={busy} disabled={busy || !editable || !exam.quick_access_configured || !configuration.data?.enabled || Boolean(currentSheet)} onClick={generate}>{t('Generate credentials for')} {missing} {t('candidates')}</Button>}
+        {editable && exam.quick_access_configured && configuration.data?.enabled && assigned > 0 && credentials.data.needed_count === 0 && !credentials.loading && !busy && !currentSheet && <Button as={Link} to="?section=overview">{t('Review exam')}</Button>}</div>
       </section>
-      <section className="exam-panel"><h2>{t('Credentials')}</h2>{!credentials.data.results.length && <p>{t('No credentials issued')}</p>}
+      <details className="exam-panel exam-advanced"><summary>{t('Credentials')}</summary>{!credentials.data.results.length && <p>{t('No credentials issued')}</p>}
         <div className="exam-table-scroll"><table className="exam-table"><thead><tr>{['Candidate', 'Credential status', 'Candidate status', 'Expiry', 'Generated', 'Revoked', 'Actions'].map(text => <th key={text}>{t(text)}</th>)}</tr></thead><tbody>{credentials.data.results.map(row => <tr key={row.id}><td><bdi>{row.candidate_name}</bdi><small><bdi>{row.candidate_identifier}</bdi></small></td><td>{t(credentialState(row))}</td><td>{t(row.candidate_status)}</td><td>{row.expires_at ? new Date(row.expires_at).toLocaleString() : t('Not set')}</td><td>{row.generated_at ? new Date(row.generated_at).toLocaleString() : t('Not set')}</td><td>{row.revoked_at ? new Date(row.revoked_at).toLocaleString() : t('Not set')}</td><td><div className="exam-actions"><Button size="small" disabled={busy} variant="outline" onClick={() => { dispatchDisclosure({ type: 'dismiss' }); setError(''); setConfirmation({ action: 'reset', credential: row, expires_at: localDateValue(row.expires_at) }) }}>{t('Reset PIN')}</Button><Button size="small" disabled={busy} variant="outline" onClick={() => { dispatchDisclosure({ type: 'dismiss' }); setError(''); setConfirmation({ action: 'revoke', credential: row }) }}>{t('Revoke')}</Button></div></td></tr>)}</tbody></table></div>
         <ExamPagination page={page} count={credentials.data.count} onChange={setPage} t={t} />
-      </section>
+      </details>
     </>}</ReadState>}
     <Modal open={Boolean(confirmation)} title={t('Confirm action')} closeLabel={t('Close dialog')} canClose={!busy} dir={direction} onClose={() => setConfirmation(null)}>{confirmation && <CredentialConfirmation {...confirmation} t={t} busy={busy} onExpiryChange={value => setConfirmation(previous => ({ ...previous, expires_at: value }))} onCancel={() => setConfirmation(null)} onConfirm={() => mutate(`credentials/${confirmation.credential.candidate}/${confirmation.action}/`, confirmation.action === 'reset' ? { expires_at: confirmation.expires_at ? new Date(confirmation.expires_at).toISOString() : null } : {}, 'POST', confirmation.action === 'reset')} />}{error && <p role="alert" className="exam-error">{t(error)}</p>}</Modal>
   </div>

@@ -1,5 +1,5 @@
 import QuestionMedia from '../../components/common/QuestionMedia.jsx'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useWorkspace } from '../../context/WorkspaceContext.jsx'
 import { getExam, examRequest, examError } from '../../services/assessments.js'
@@ -13,8 +13,15 @@ import { QuestionsSetup, CandidatesSetup, SetupReadiness } from './ExamSetup.jsx
 import { resultAvailabilityLabel } from '../../services/resultAvailability.js'
 import { useExamCopy, useOwnerRead, ReadState, Facts } from './exam-ui.jsx'
 
-export function ExamSections({ section, administrator, preparation = true, t, onChange }) {
-  return <nav className="exam-sections" aria-label={t('Exam sections')}>{['overview', ...(preparation ? ['questions'] : []), 'candidates', ...(administrator ? ['access'] : []), 'submissions', 'results', 'reports'].map(value => <Link key={value} to={`?section=${value}`} aria-current={section === value ? 'page' : undefined} onClick={onChange}>{t({ overview: 'Overview', questions: 'Questions', candidates: 'Candidates', access: 'Access', submissions: 'Submissions', results: 'Results', reports: 'Reports' }[value])}</Link>)}</nav>
+export function ExamSections({ section, administrator, preparation = true, guided = false, t, onChange }) {
+  const steps = guided ? ['questions', 'candidates', ...(administrator ? ['access'] : []), 'overview'] : ['overview', ...(preparation ? ['questions'] : []), 'candidates', ...(administrator ? ['access'] : [])]
+  return <nav className="exam-sections" aria-label={t('Exam sections')}>{[...steps, 'submissions', 'results', 'reports'].map(value => <Link key={value} to={`?section=${value}`} aria-current={section === value ? 'page' : undefined} onClick={onChange}>{guided && steps.includes(value) && <span className="exam-step-number" aria-hidden="true">{steps.indexOf(value)+1}</span>}{t({ overview: guided ? 'Review & schedule' : 'Overview', questions: 'Questions', candidates: 'Candidates', access: 'Access', submissions: 'Submissions', results: 'Results', reports: 'Reports' }[value])}</Link>)}</nav>
+}
+export function canApproveAndSchedule(administrator, exam) {
+  return Boolean(administrator && exam && ['draft', 'review'].includes(exam.status) && !exam.has_attempt_history &&
+    exam.question_count > 0 && exam.start_at && exam.end_at &&
+    (exam.candidate_access !== 'assigned_group' || exam.group) &&
+    (!(exam.delivery_mode === 'quick_exam' || exam.candidate_access === 'access_code') || exam.quick_access_configured))
 }
 export function ExamOverview({ exam, t }) {
   const display = value => typeof value === 'string' ? t(value) : value
@@ -38,26 +45,40 @@ function Detail({ institutionId, id, currentRole, workspaceMode }) {
   const section = ['overview', ...(preparation ? ['questions'] : []), 'candidates', ...(administrator ? ['access'] : []), 'submissions', 'results', 'reports'].includes(requested) ? requested : 'overview'
   const state = useOwnerRead(`${institutionId}:${id}`, signal => getExam(institutionId, id, { signal }))
   const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
   const [error, setError] = useState('')
   const [confirmation, setConfirmation] = useState(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const preview = useOwnerRead(`${institutionId}:${id}:preview:${previewOpen}`, signal => previewOpen ? examRequest(institutionId, `${id}/preview/`, { signal }) : Promise.resolve(null))
   async function workflow(action) {
-    setBusy(true); setError('')
-    try { await examRequest(institutionId, `${id}/${action}/`, { method: 'POST', body: {} }); setConfirmation(null); state.retry() }
+    if (pending.current || !action) return
+    pending.current = true; setBusy(true); setError('')
+    const body = action === 'approve-and-schedule' ? { expected_status: exam.status, expected_updated_at: exam.updated_at } : {}
+    try { await examRequest(institutionId, `${id}/${action}/`, { method: 'POST', body }); setConfirmation(null); state.retry() }
     catch (failure) { setError(examError(failure)) }
-    finally { setBusy(false) }
+    finally { pending.current = false; setBusy(false) }
   }
   const exam = state.data
+  const guided = preparation && Boolean(exam && ['draft', 'review', 'approved'].includes(exam.status) && !exam.has_attempt_history)
+  const shortcut = canApproveAndSchedule(administrator, exam)
+  const actions = exam ? examWorkflowActions(currentRole, exam) : []
+  const workflowButtons = actions.filter(action => action !== 'edit')
+  const primary = shortcut ? 'approve-and-schedule' : actions.find(action => ['submit-review', 'approve', 'schedule'].includes(action))
   return <section className="exam-page" dir={direction}><Link to="/app/exams">{t('Back to Exams')}</Link><ReadState state={state} t={t}>{exam && <>
-    <header className="exam-heading"><div><h1><bdi>{exam.title}</bdi></h1><p>{t(exam.status)}</p></div><div className="exam-actions">{preparation && <Button variant="outline" onClick={() => setPreviewOpen(true)}>{t('Preview Exam')}</Button>}{(preparation ? examWorkflowActions(currentRole, exam) : []).map(action => action === 'edit' ? <Button as={Link} to={`/app/exams/${id}/edit`} key={action}>{t('Edit')}</Button> : <Button key={action} disabled={busy} variant="outline" onClick={() => { setError(''); setConfirmation(action) }}>{t(action)}</Button>)}</div></header>
-    <ExamSections section={section} administrator={administrator} preparation={preparation} t={t} onChange={() => setPreviewOpen(false)} />
-    {section === 'overview' && <><ExamOverview exam={exam} t={t} />{preparation && <SetupReadiness institutionId={institutionId} exam={exam} administrator={administrator} t={t} />}<ExamOutcomes key={`${institutionId}:${id}:overview`} institutionId={institutionId} exam={exam} section={section} administrator={administrator} t={t} direction={direction} /></>}
+    <header className="exam-heading"><div><h1><bdi>{exam.title}</bdi></h1><p>{t(exam.status)}</p></div><div className="exam-actions">{preparation && !(guided && section === 'overview') && <Button variant="outline" onClick={() => setPreviewOpen(true)}>{t('Preview Exam')}</Button>}{preparation && actions.includes('edit') && <Button as={Link} variant="outline" to={`/app/exams/${id}/edit`}>{t('Edit')}</Button>}{preparation && !guided && workflowButtons.map(action => <Button key={action} disabled={busy} variant="outline" onClick={() => { setError(''); setConfirmation(action) }}>{t(action)}</Button>)}</div></header>
+    <ExamSections section={section} administrator={administrator} preparation={preparation} guided={guided} t={t} onChange={() => setPreviewOpen(false)} />
+    {section === 'overview' && <>{guided ? <>
+      <SetupReadiness institutionId={institutionId} exam={exam} administrator={administrator} t={t} />
+      <section className="exam-panel exam-finalize"><h2>{t('Review & schedule')}</h2>
+        <div className="exam-prepare-actions"><Button variant="outline" onClick={() => setPreviewOpen(true)}>{t('Preview Exam')}</Button>{primary && <Button disabled={busy || state.loading} onClick={() => { setError(''); setConfirmation(primary) }}>{t(primary)}</Button>}</div>
+        {workflowButtons.some(action => action !== primary) && <details className="exam-advanced"><summary>{t('Other workflow actions')}</summary><div className="exam-actions">{workflowButtons.filter(action => action !== primary).map(action => <Button key={action} variant="outline" disabled={busy || state.loading} onClick={() => { setError(''); setConfirmation(action) }}>{t(action)}</Button>)}</div></details>}
+      </section><details className="exam-advanced exam-panel"><summary>{t('Exam details')}</summary><ExamOverview exam={exam} t={t} /></details>
+    </> : <><ExamOverview exam={exam} t={t} />{preparation && <SetupReadiness institutionId={institutionId} exam={exam} administrator={administrator} t={t} />}<ExamOutcomes key={`${institutionId}:${id}:overview`} institutionId={institutionId} exam={exam} section={section} administrator={administrator} t={t} direction={direction} /></>}</>}
     {section === 'questions' && <QuestionsSetup institutionId={institutionId} exam={exam} editable={preparation && examWorkflowActions(currentRole, exam).includes('edit')} t={t} direction={direction} onUpdate={state.retry} />}
-    {section === 'candidates' && <CandidatesSetup institutionId={institutionId} exam={exam} editable={preparation && examWorkflowActions(currentRole, exam).includes('edit')} t={t} direction={direction} onUpdate={state.retry} />}
+    {section === 'candidates' && <CandidatesSetup institutionId={institutionId} exam={exam} administrator={administrator} editable={preparation && examWorkflowActions(currentRole, exam).includes('edit')} t={t} direction={direction} onUpdate={state.retry} />}
     {section === 'access' && administrator && <ExamAccess key={`${institutionId}:${id}`} institutionId={institutionId} exam={exam} t={t} direction={direction} onUpdate={state.retry} />}
     {['submissions', 'results', 'reports'].includes(section) && <ExamOutcomes key={`${institutionId}:${id}:${section}`} institutionId={institutionId} exam={exam} section={section} administrator={administrator} t={t} direction={direction} />}
-    <Modal open={Boolean(confirmation)} title={t('Confirm action')} closeLabel={t('Close dialog')} onClose={() => { setConfirmation(null); setError('') }} canClose={!busy} dir={direction}><p>{t('Confirm this workflow change?')} {t(confirmation || '')}</p>{error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions"><Button loading={busy} onClick={() => workflow(confirmation)}>{t('Confirm')}</Button><Button variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>{t('Cancel')}</Button></div></Modal>
+    <Modal open={Boolean(confirmation)} title={t('Confirm action')} closeLabel={t('Close dialog')} onClose={() => { setConfirmation(null); setError('') }} canClose={!busy} dir={direction}>{confirmation === 'approve-and-schedule' ? <><p><bdi>{exam.title}</bdi></p><p>{t('I have reviewed the questions, candidate access and exam dates. Approve and schedule this exam?')}</p><p><bdi>{new Date(exam.start_at).toLocaleString()} – {new Date(exam.end_at).toLocaleString()}</bdi></p></> : <p>{t('Confirm this workflow change?')} {t(confirmation || '')}</p>}{error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions"><Button loading={busy} onClick={() => workflow(confirmation)}>{t(confirmation === 'approve-and-schedule' ? 'Approve & schedule' : 'Confirm')}</Button><Button variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>{t('Cancel')}</Button></div></Modal>
     <Modal open={previewOpen} title={t('Preview Exam')} closeLabel={t('Close dialog')} onClose={() => setPreviewOpen(false)} dir={direction}>{previewOpen && <ReadState state={preview} t={t}>{preview.data && <ExamPreview key={`${institutionId}:${id}`} paper={preview.data} t={t} onClose={() => setPreviewOpen(false)} />}</ReadState>}</Modal>
   </>}</ReadState></section>
 }

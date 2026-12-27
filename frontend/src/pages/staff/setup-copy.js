@@ -1,4 +1,17 @@
 export const setupCopy = {
+  'Advanced settings': 'إعدادات متقدمة',
+  'Create & add questions': 'إنشاء وإضافة الأسئلة',
+  'Continue to candidates': 'متابعة إلى المرشحين',
+  'Continue to access': 'متابعة إلى الدخول',
+  'Review exam': 'مراجعة الاختبار',
+  'Review & schedule': 'مراجعة وجدولة',
+  'Approve & schedule': 'اعتماد وجدولة',
+  'approve-and-schedule': 'اعتماد وجدولة',
+  'Other workflow actions': 'إجراءات أخرى',
+  'Exam details': 'تفاصيل الاختبار',
+  'Set dates': 'تحديد الموعد',
+  'I have reviewed the questions, candidate access and exam dates. Approve and schedule this exam?': 'راجعت الأسئلة ودخول المرشحين ومواعيد الاختبار. هل تعتمد الاختبار وتجدوله؟',
+
   'Search attached questions': 'البحث في الأسئلة المرفقة',
   'Select question': 'تحديد السؤال',
   'Select all matching': 'تحديد جميع الأسئلة المطابقة',

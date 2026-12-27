@@ -284,6 +284,75 @@ class AssessmentAPITests(APITestCase):
         archived = self.client.post(f"{self.url}{created.data['id']}/archive/", {}, format="json")
         self.assertEqual(archived.data["status"], "archived")
 
+    def test_admin_can_review_approve_schedule_atomically_with_all_audits(self):
+        from audit.models import AuditEvent
+        start, end = timezone.now() + timedelta(days=1), timezone.now() + timedelta(days=2)
+        created = self.create_assessment(start_at=start.isoformat(), end_at=end.isoformat()).data
+        self.client.force_authenticate(self.admin)
+        payload = {"expected_status": "draft", "expected_updated_at": created["updated_at"]}
+        route = f"{self.url}{created['id']}/approve-and-schedule/"
+        scheduled = self.client.post(route, payload, format="json")
+        self.assertEqual(scheduled.status_code, 200, scheduled.data)
+        self.assertEqual(scheduled.data["status"], "scheduled")
+        self.assertEqual(scheduled.data["approved_by"], self.admin.pk)
+        self.assertEqual(scheduled.data["reviewed_by"], self.admin.pk)
+        events = AuditEvent.objects.filter(metadata__assessment_id=created["id"],
+            event_type__in=["assessment_review_submitted", "assessment_approved", "assessment_scheduled"])
+        self.assertEqual(events.count(), 3)
+        self.assertEqual(self.client.post(route, payload, format="json").status_code, 400)
+        self.assertEqual(events.count(), 3)
+
+    def test_shortcut_rolls_back_all_transitions_when_schedule_invalid(self):
+        from audit.models import AuditEvent
+        created = self.create_assessment().data
+        self.client.force_authenticate(self.admin)
+        failed = self.client.post(f"{self.url}{created['id']}/approve-and-schedule/",
+            {"expected_status": "draft", "expected_updated_at": created["updated_at"]}, format="json")
+        self.assertEqual(failed.status_code, 400, failed.data)
+        exam = Assessment.objects.get(pk=created["id"])
+        self.assertEqual(exam.status, "draft")
+        self.assertIsNone(exam.approved_by)
+        self.assertFalse(AuditEvent.objects.filter(metadata__assessment_id=exam.pk,
+            event_type__in=["assessment_review_submitted", "assessment_approved", "assessment_scheduled"]).exists())
+
+    def test_shortcut_does_not_expand_authority_or_allow_stale_confirmation(self):
+        created = self.create_assessment().data
+        route = f"{self.url}{created['id']}/approve-and-schedule/"
+        payload = {"expected_status": "draft", "expected_updated_at": created["updated_at"]}
+        for actor in (self.teacher, self.examiner, self.student, self.foreign_author):
+            self.client.force_authenticate(actor)
+            self.assertIn(self.client.post(route, payload, format="json").status_code, (403, 404))
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.post(route, {**payload, "expected_updated_at": "2000-01-01T00:00:00Z"}, format="json").status_code, 400)
+        self.assertEqual(Assessment.objects.get(pk=created["id"]).status, "draft")
+
+    def test_shortcut_requires_quick_access_before_scheduling(self):
+        from candidates.models import Candidate
+        from django.contrib.auth.hashers import make_password
+        from .models import AssessmentCandidate, QuickExamConfiguration, QuickExamCredential
+        start, end = timezone.now() + timedelta(days=1), timezone.now() + timedelta(days=2)
+        created = self.create_assessment(group=None, delivery_mode="quick_exam", start_at=start.isoformat(), end_at=end.isoformat()).data
+        self.client.force_authenticate(self.admin)
+        failed = self.client.post(f"{self.url}{created['id']}/approve-and-schedule/",
+            {"expected_status": "draft", "expected_updated_at": created["updated_at"]}, format="json")
+        self.assertEqual(failed.status_code, 400, failed.data)
+        self.assertIn("Finish Quick Exam credentials", str(failed.data))
+        exam = Assessment.objects.get(pk=created["id"])
+        self.assertEqual(exam.status, "draft")
+        candidate = Candidate.objects.create(institution=self.school_a, candidate_id="QUICK-READY",
+                                             first_name="Test", last_name="Candidate")
+        AssessmentCandidate.objects.create(assessment=exam, candidate=candidate, assigned_by=self.admin)
+        config = QuickExamConfiguration.objects.create(assessment=exam, exam_code="QUICK-READY", enabled=True)
+        current = self.client.get(f"{self.url}{exam.pk}/").data
+        payload = {"expected_status": "draft", "expected_updated_at": current["updated_at"]}
+        route = f"{self.url}{exam.pk}/approve-and-schedule/"
+        self.assertEqual(self.client.post(route, payload, format="json").status_code, 400)
+        QuickExamCredential.objects.create(configuration=config, candidate=candidate, pin_hash=make_password("ABCDEFGHJK"))
+        current = self.client.get(f"{self.url}{exam.pk}/").data
+        result = self.client.post(route, {**payload, "expected_updated_at": current["updated_at"]}, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["status"], "scheduled")
+
     def test_approved_can_reopen_to_draft(self):
         created = self.create_assessment()
         self.client.post(f"{self.url}{created.data['id']}/submit-review/", {}, format="json")
