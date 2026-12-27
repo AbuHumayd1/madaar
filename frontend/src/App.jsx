@@ -40,6 +40,7 @@ import PlatformLibrary, { InstitutionBanks } from './pages/platform/PlatformLibr
 import ExamDetailPage from './pages/staff/ExamDetailPage.jsx'
 import ExamFormPage from './pages/staff/ExamFormPage.jsx'
 import CandidatesPage from './pages/staff/CandidatesPage.jsx'
+import AssessmentIntelligencePage from './pages/staff/AssessmentIntelligencePage.jsx'
 import OutcomesCentrePage from './pages/staff/OutcomesCentrePage.jsx'
 import StudentDashboardPage from './pages/student/StudentDashboardPage.jsx'
 import StudentExamsPage from './pages/student/StudentExamsPage.jsx'
@@ -214,6 +215,7 @@ export default function App() {
           <Route path="exams/:assessmentId/edit" element={<PreparationPage><ExamFormPage /></PreparationPage>} />
           <Route path="students" element={<CandidateManagementPage />} />
           <Route path="report-cards" element={<StaffReportCards />} />
+          <Route path="assessment-intelligence" element={<AssessmentIntelligencePage />} />
           {staffPages.map(([path, title, capability]) => (
             <Route key={path} path={path} element={<StaffPage title={title} capability={capability} />} />
           ))}

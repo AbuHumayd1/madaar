@@ -77,5 +77,12 @@ export function navigationForWorkspace(role, mode, capabilities) {
       ['/app/learning', 'Teaching & Learning', 'التدريس والتعلم', 'book', 'curriculum'],
     ] })
   }
+  if (['institution_admin', 'platform_admin', 'examiner'].includes(role) && mode !== 'managed_exam' &&
+      (capabilities?.advanced_assessment?.allowed === true || capabilities?.advanced_integrity?.allowed === true)) {
+    const item = ['/app/assessment-intelligence', 'Assessment Intelligence', 'ذكاء التقييم', 'chart', 'advanced_assessment']
+    const insights = groups.find(group => group.id === 'insights')
+    if (insights) insights.items.push(item)
+    else groups.push({ id: 'intelligence', label: ['Insights', 'الرؤى'], items: [item] })
+  }
   return groups.filter(group => group.items.length)
 }
