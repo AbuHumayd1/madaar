@@ -12,11 +12,12 @@ const navigation = [
   ['/student', 'Dashboard', 'home', true],
   ['/student/exams', 'My Exams', 'clipboard'],
   ['/student/results', 'My Results', 'chart'],
+  ['/student/report-cards', 'Report Cards', 'file'],
 ]
 
 function StudentNavigation({ onNavigate, mobile = false }) {
   const { label } = useLanguageMode()
-  const arabicLabels = { Dashboard: 'لوحة التحكم', 'My Exams': 'اختباراتي', 'My Results': 'نتائجي' }
+  const arabicLabels = { Dashboard: 'لوحة التحكم', 'My Exams': 'اختباراتي', 'My Results': 'نتائجي', 'Report Cards': 'بطاقات تقاريري' }
   return (
     <nav className={mobile ? 'student-mobile-nav' : 'student-nav'} aria-label="Student navigation">
       {navigation.map(([to, english, icon, end]) => <NavLink key={to} to={to} end={end} title={english} onClick={onNavigate} className={({ isActive }) => `student-nav__link${isActive ? ' is-active' : ''}`}><Icon name={icon} /><span>{label(english, arabicLabels[english] || english)}</span></NavLink>)}
