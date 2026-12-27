@@ -84,5 +84,12 @@ export function navigationForWorkspace(role, mode, capabilities) {
     if (insights) insights.items.push(item)
     else groups.push({ id: 'intelligence', label: ['Insights', 'الرؤى'], items: [item] })
   }
+  if (['institution_admin', 'platform_admin', 'examiner'].includes(role) && mode !== 'managed_exam' &&
+      capabilities?.external_exam_readiness?.allowed === true) {
+    const item = ['/app/exam-readiness', 'Exam Readiness', 'الاستعداد للاختبارات', 'clipboard', 'external_exam_readiness']
+    const insights = groups.find(group => group.id === 'insights')
+    if (insights) insights.items.push(item)
+    else groups.push({ id: 'readiness', label: ['Insights', 'الرؤى'], items: [item] })
+  }
   return groups.filter(group => group.items.length)
 }

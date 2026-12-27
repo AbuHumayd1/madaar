@@ -42,6 +42,7 @@ import ExamFormPage from './pages/staff/ExamFormPage.jsx'
 import CandidatesPage from './pages/staff/CandidatesPage.jsx'
 import AssessmentIntelligencePage from './pages/staff/AssessmentIntelligencePage.jsx'
 import OutcomesCentrePage from './pages/staff/OutcomesCentrePage.jsx'
+import { StaffExamReadiness, StudentExamReadiness } from './pages/readiness/ExamReadinessPage.jsx'
 import StudentDashboardPage from './pages/student/StudentDashboardPage.jsx'
 import StudentExamsPage from './pages/student/StudentExamsPage.jsx'
 import StudentExamPage from './pages/student/StudentExamPage.jsx'
@@ -216,6 +217,7 @@ export default function App() {
           <Route path="students" element={<CandidateManagementPage />} />
           <Route path="report-cards" element={<StaffReportCards />} />
           <Route path="assessment-intelligence" element={<AssessmentIntelligencePage />} />
+          <Route path="exam-readiness" element={<StaffExamReadiness />} />
           {staffPages.map(([path, title, capability]) => (
             <Route key={path} path={path} element={<StaffPage title={title} capability={capability} />} />
           ))}
@@ -228,6 +230,7 @@ export default function App() {
           <Route path="exam" element={<Navigate to="/student/exams" replace />} />
           <Route path="exam/:attemptId" element={<StudentExamPage />} />
           <Route path="results" element={<StudentResultsPage />} />
+          <Route path="exam-readiness" element={<StudentExamReadiness />} />
           <Route path="report-cards" element={<StudentReportCards />} />
           <Route path="*" element={<PlaceholderPage title="Page" />} />
         </Route>
