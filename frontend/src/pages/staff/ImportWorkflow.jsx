@@ -55,7 +55,7 @@ export function ImportModeChoice({t,busy,mode,onChange}) {
 }
 
 export function WordImportFields({subjects,t,busy,mode,onModeChange,preferredSubject}) {
-  return <><label>{t('Subject')}<select name="subject" required disabled={busy || subjects.length === 0} defaultValue={subjects.some(s=>String(s.id)===String(preferredSubject))?String(preferredSubject):""}><option value="">{t('Select a subject')}</option>{subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}{subject.code ? ` (${subject.code})` : ''}</option>)}</select></label>
+  return <><label>{t('Subject')}<select name="subject" required disabled={busy || subjects.length === 0} defaultValue={subjects.some(s=>String(s.id)===String(preferredSubject))?String(preferredSubject):""}><option value="">{t('Select a subject')}</option>{subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}{subject.code && !/^(EXAM|SUB)-[a-f0-9]{32}$/i.test(subject.code) ? ` (${subject.code})` : ''}</option>)}</select></label>
     <ImportModeChoice t={t} busy={busy} mode={mode} onChange={onModeChange}/>
     <label>{t('Questions document')}<input required name="file" type="file" accept=".docx" disabled={busy}/></label>
     {mode === 'separate_key' && <label>{t('Answer Key')}<input required name="answer_key_file" type="file" accept=".docx,.xlsx,.csv" disabled={busy}/><small>{t('Use a DOCX, XLSX or CSV answer key up to 2 MB.')}</small></label>}

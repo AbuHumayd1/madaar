@@ -20,7 +20,7 @@ export function ExamFields({ values, options, t, onChange, disabled, subjectLock
     const name = key === 'title' ? (isNew ? 'Exam name (optional)' : 'Exam name') : labels[key]
     const props = { className: 'form-control', name: key, value: values[key], onChange: event => onChange(key, event.target.value) }
     if (typeof defaults[key] === 'boolean') return <label className="exam-checkbox" key={key}><input type="checkbox" checked={values[key]} onChange={event => onChange(key, event.target.checked)} />{t(name)}</label>
-    const choices = key === 'subject' ? options.subjects.map(row => ({ value: row.id, label: row.code ? `${row.name} (${row.code})` : row.name, raw: true })) : key === 'group' ? options.groups.map(row => ({ value: row.id, label: row.name, raw: true })) : options.choices[key]
+    const choices = key === 'subject' ? options.subjects.filter(row => !/^EXAM-[a-f0-9]{32}$/i.test(row.code || '') || String(row.id)===String(values.subject)).map(row => ({ value: row.id, label: row.code && !/^SUB-[a-f0-9]{32}$/i.test(row.code) ? `${row.name} (${row.code})` : row.name, raw: true })) : key === 'group' ? options.groups.map(row => ({ value: row.id, label: row.name, raw: true })) : options.choices[key]
     if (key === 'subject' && !isNew && values.is_combined) return <div className="exam-subject-field" key={key}><strong>{t('Combined exam')}</strong></div>
     if (key === 'subject') return <div className="exam-subject-field" key={key}><label>{t(name)}<select {...props} value={values.subject ?? ''} required={!isNew} disabled={subjectLocked}><option value="">{t(isNew ? 'Combined exam (no specific subject)' : 'Select a subject')}</option>{choices.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}</select></label>
       

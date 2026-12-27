@@ -25,9 +25,9 @@ export function canCreateExamSubject(role, institution) {
 export async function createExamSubject({ institutionId, name, code, signal, request = staffApiFetch }) {
   if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
   const cleanName = name.trim()
-  const cleanCode = code.trim()
-  if (!cleanName || cleanName.length > 160 || !cleanCode || cleanCode.length > 64) throw new Error('Invalid subject fields.')
-  const subject = await request(`subjects/?institution=${institutionId}`, { method: 'POST', body: { institution: institutionId, name: cleanName, code: cleanCode }, signal })
+  const cleanCode = code?.trim() || ''
+  if (!cleanName || cleanName.length > 160 || cleanCode.length > 64) throw new Error('Invalid subject fields.')
+  const subject = await request(`subjects/?institution=${institutionId}`, { method: 'POST', body: { institution: institutionId, name: cleanName, ...(cleanCode ? {code:cleanCode} : {}) }, signal })
   if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
   if (!Number.isInteger(subject?.id) || subject.id < 1 || String(subject.institution) !== String(institutionId) ||
       typeof subject.name !== 'string' || !subject.name.trim() || typeof subject.code !== 'string' || !subject.code.trim() || subject.is_active !== true) {
@@ -47,7 +47,6 @@ export default function ExamSubjectDialog({ institutionId, subjects, t, directio
     controller.current = scope
     return () => scope.abort()
   }, [])
-  const suggested = suggestSubjectCode(name, subjects)
   const close = () => { if (!flight.current) onClose() }
 
   async function run(action) {
@@ -71,7 +70,7 @@ export default function ExamSubjectDialog({ institutionId, subjects, t, directio
     event.preventDefault()
     if (!name.trim()) { setError(t('Enter a subject name.')); return }
     return run(async signal => {
-      const subject = await createExamSubject({ institutionId, name, code: suggested, signal })
+      const subject = await createExamSubject({ institutionId, name, signal })
       onCreated(subject)
     })
   }

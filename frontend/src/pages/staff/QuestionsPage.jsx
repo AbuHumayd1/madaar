@@ -173,7 +173,7 @@ export function SubjectSelector({ preview, subjects, t, busy, onChange }) {
     onChange={event => onChange({metadata:{...preview.metadata, subject:event.target.value === '' ? null : Number(event.target.value), topic:null}})}>
     <option value="">{t('Select a subject')}</option>
     {subjectId !== null && !listed && <option value={String(subjectId)}>{preview.subject_name || t('Selected subject is unavailable.')}</option>}
-    {subjects.map(subject => <option key={subject.id} value={String(subject.id)}>{subject.name}{subject.code ? ` (${subject.code})` : ''}</option>)}
+    {subjects.map(subject => <option key={subject.id} value={String(subject.id)}>{subject.name}{subject.code && !/^(EXAM|SUB)-[a-f0-9]{32}$/i.test(subject.code) ? ` (${subject.code})` : ''}</option>)}
   </select></label>
 }
 
