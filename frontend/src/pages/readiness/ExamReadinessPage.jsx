@@ -5,6 +5,7 @@ import { useWorkspace } from '../../context/WorkspaceContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLanguageMode } from '../../context/LanguageModeContext.jsx'
 import { apiFetch, staffApiFetch } from '../../services/api.js'
+import ReadinessExtensions from './ReadinessExtensions.jsx'
 import './exam-readiness.css'
 
 const root = 'exam-readiness/'
@@ -120,6 +121,7 @@ function StaffPanel({t}) {
       </div></td></tr>)}</Table>}
       <Pager data={state.data} page={page} setPage={v=>{setPage(v);setSelected(null);setLearnerProfile(null)}} t={t}/>
     </section>
+    <ReadinessExtensions staff={true} t={t}/>
     {learnerProfile&&<StaffLearners key={learnerProfile.id} profile={learnerProfile} t={t} close={()=>setLearnerProfile(null)}/>}
     <p className="readiness-note">{t('Internal preparation evidence only. Scores are not official JAMB, WAEC or NECO marks, grades, or predictions.','أدلة تدريبية داخلية فقط. الدرجات ليست نتائج رسمية أو توقعات لاختبارات JAMB أو WAEC أو NECO.')}</p>
   </section>
@@ -155,6 +157,7 @@ function StudentPanel({t}) {
       </article>
     })}</div>
     <Pager data={state.data} page={page} setPage={v=>{setPage(v);setSelected(null)}} t={t}/>
+    {state.data&&<ReadinessExtensions staff={false} t={t} available={available}/>}
     {selected&&<TopicPanel key={selected.id} profile={selected} t={t} close={()=>setSelected(null)}/>}
     <p className="readiness-note">{t('Scores reflect released practice evidence, not official examination results or predictions. Retakes use the latest released attempt.','تعكس النتائج التدريبية المنشورة فقط وليست نتائج رسمية أو توقعات. تُحتسب آخر محاولة منشورة عند الإعادة.')}</p>
   </section>

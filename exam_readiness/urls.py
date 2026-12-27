@@ -1,7 +1,17 @@
 from django.urls import path
-from . import views
+from . import views, advanced_views as advanced
 
 urlpatterns = [
+    path("syllabus/options/", advanced.SyllabusOptions.as_view()),
+    path("syllabus/", advanced.StaffSyllabuses.as_view()),
+    path("syllabus/<int:version_id>/entries/", advanced.StaffSyllabusEntries.as_view()),
+    path("syllabus/<int:version_id>/activation/", advanced.SyllabusActivation.as_view()),
+    path("mock-options/", advanced.StaffMockOptions.as_view()),
+    path("programmes/", advanced.StaffProgrammes.as_view()),
+    path("programmes/<int:programme_id>/activation/", advanced.ProgrammeActivation.as_view()),
+    path("my/syllabuses/", advanced.MySyllabuses.as_view()),
+    path("my/syllabuses/<int:version_id>/evidence/", advanced.MySyllabusEvidence.as_view()),
+    path("my/programmes/", advanced.MyProgrammes.as_view()),
     path("catalogue/", views.Catalogue.as_view()),
     path("profiles/", views.Profiles.as_view()),
     path("profiles/<int:profile_id>/activation/", views.ProfileActivation.as_view()),

@@ -22,3 +22,21 @@ test('student readiness availability is checked only outside active exams',()=>{
   assert.ok(layout.includes('useReadinessAccess(!examMode)'))
   assert.ok(layout.includes('readiness={readiness}'))
 })
+
+test('advanced resources are mounted inside the entitled readiness pages',()=>{
+  const page=fs.readFileSync(new URL('../src/pages/readiness/ExamReadinessPage.jsx',import.meta.url),'utf8')
+  const source=fs.readFileSync(new URL('../src/pages/readiness/ReadinessExtensions.jsx',import.meta.url),'utf8')
+  assert.ok(page.includes('<ReadinessExtensions staff={true}'))
+  assert.ok(page.includes('<ReadinessExtensions staff={false}'))
+  assert.ok(source.includes("cache:'no-store'"))
+  assert.ok(source.includes('controller.abort()'))
+  assert.ok(source.includes('/student/exams?exam='))
+  assert.ok(!source.includes('startAttempt('))
+})
+test('syllabus editor requires source confirmation and mocks retain ordered independent papers',()=>{
+  const source=fs.readFileSync(new URL('../src/pages/readiness/ReadinessExtensions.jsx',import.meta.url),'utf8')
+  assert.ok(source.includes('confirmed_source:confirmed'))
+  assert.ok(source.includes('profile_ids:chosen.map(p=>p.id)'))
+  assert.ok(source.includes('row.complete&&'))
+  assert.ok(source.includes('rel="noopener noreferrer"'))
+})
