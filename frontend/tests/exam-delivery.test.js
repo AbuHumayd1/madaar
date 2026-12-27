@@ -25,7 +25,7 @@ async function controller(run) {
   try {
     const { Form } = await server.ssrLoadModule('/src/pages/staff/ExamFormPage.jsx')
     function walk(node) { return node && typeof node === 'object' ? [node, ...React.Children.toArray(node.props?.children).flatMap(walk)] : [] }
-    const draw = (id) => { fixture.cursor = 0; return walk(Form({ institutionId: 7, id })) }
+    const draw = (id, canCreateSubject = false) => { fixture.cursor = 0; return walk(Form({ institutionId: 7, id, canCreateSubject })) }
     await run(fixture, draw)
   } finally { delete globalThis.__examDelivery; await server.close() }
 }
@@ -74,4 +74,40 @@ test('editing a saved exam does not ask for or write another delivery choice', a
   assert.equal(f.calls[0].options.method, 'PATCH')
   assert.ok(!('delivery_mode' in f.calls[0].options.body))
   assert.ok(!('candidate_access' in f.calls[0].options.body))
+}))
+
+test('inline subject creation, cancellation and refresh preserve the whole unsaved Quick Exam', async () => controller(async (f, draw) => {
+  let nodes = draw(undefined, true)
+  nodes.find(n => n.type?.name === 'DeliveryChoice').props.onChoose('quick_exam')
+  const changes = { title: 'DIC 26', start_at: '2026-12-31T10:30', end_at: '2027-01-01T00:00', duration_minutes: 60, description: 'Example description', randomize_questions: true, result_visibility: 'after_submission', result_release_mode: 'immediate' }
+  for (const [key,value] of Object.entries(changes)) draw(undefined,true).find(n => n.type?.name === 'ExamFields').props.onChange(key,value)
+  const open = () => draw(undefined,true).find(n => n.type?.name === 'ExamFields').props.onCreateSubject()
+  const modal = () => draw(undefined,true).find(n => n.type?.name === 'ExamSubjectDialog')
+  open()
+  assert.ok(modal())
+  await draw(undefined,true).find(n => n.type === 'form').props.onSubmit({preventDefault(){}})
+  assert.equal(f.calls.length, 0)
+  assert.equal(f.navigation, undefined)
+  modal().props.onClose()
+  assert.ok(!modal())
+  open()
+  modal().props.onRefreshed([{id:13,name:'Existing subject',code:'EX'}])
+  assert.ok(!modal())
+  assert.equal(draw(undefined,true).find(n => n.type?.name === 'ExamFields').props.options.subjects[0].id,13)
+  open()
+  modal().props.onCreated({id:14,name:'General Knowledge',code:'GK',institution:7,is_active:true})
+  nodes = draw(undefined,true)
+  assert.ok(!modal())
+  const fields = nodes.find(n => n.type?.name === 'ExamFields').props
+  assert.equal(fields.values.subject, '14')
+  for (const [key,value] of Object.entries(changes)) assert.equal(fields.values[key],value,key)
+  assert.equal(nodes.find(n=>n.type?.name==='DeliveryChoice').props.delivery,'quick_exam')
+  assert.deepEqual(fields.options.subjects.map(s=>s.id),[13,14])
+  assert.equal(f.navigation,undefined)
+  await nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}})
+  assert.equal(f.calls.length,1)
+  assert.equal(f.calls[0].options.body.subject,14)
+  assert.equal(f.calls[0].options.body.delivery_mode,'quick_exam')
+  assert.equal(f.calls[0].options.body.title,'DIC 26')
+  assert.equal(f.calls[0].options.body.randomize_questions,true)
 }))
