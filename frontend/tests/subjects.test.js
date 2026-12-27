@@ -53,10 +53,16 @@ test('independent empty state uses caller-provided Arabic localization', () => {
   assert.match(html, /إنشاء مادة/)
   assert.match(html, /href="\/app\/subjects"/)
 })
-test('Create Exam empty subject list explains how to bootstrap', () => {
-  const html = render(React.createElement(ExamFields, { values: {}, options: { subjects: [], groups: [], choices: {} }, t: text => text, onChange: () => {} }))
+test('Create Exam opens inline subject creation instead of leaving the draft', () => {
+  const props = { values: {}, options: { subjects: [], groups: [], choices: {} }, t: text => text, onChange: () => {} }
+  const html = render(React.createElement(ExamFields, { ...props, onCreateSubject() {} }))
   assert.match(html, /No subjects have been created/)
-  assert.match(html, /href="\/app\/subjects"/)
+  assert.match(html, /<button[^>]*type="button"[^>]*aria-haspopup="dialog"[^>]*>Create a subject<\/button>/)
+  assert.match(html, /name="subject"[^>]*required/)
+  assert.doesNotMatch(html, /href="\/app\/subjects"/)
+  const denied = render(React.createElement(ExamFields, props))
+  assert.match(denied, /Ask your institution administrator/)
+  assert.doesNotMatch(denied, /Create a subject|href="\/app\/subjects"/)
 })
 test('subject listing includes every page with explicit workspace context', async () => {
   const paths = []
