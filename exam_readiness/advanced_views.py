@@ -10,6 +10,9 @@ from subjects.models import Subject
 from .models import PreparationAssessment, MockPaper
 from .services import eligible_profiles, released_results
 from .source_directory import SOURCES
+from .reference_templates import study_templates
+from .coverage import coverage_entries
+from .format_reference import format_references, check_format, check_utme_programme
 from .views import StaffView, StudentView, Activation
 from .advanced_services import (syllabuses, visible_syllabuses, create_syllabus, activate_syllabus,
     syllabus_data, evidence_for_entries, programmes, mock_profiles, eligible_programmes, create_programme, activate_programme)
@@ -49,7 +52,7 @@ class SyllabusOptions(StaffView):
         institution = self.institution(request)
         data = self.filters(request)
         subjects = Subject.objects.filter(institution=institution).order_by("name","pk")
-        response = {"sources": SOURCES, "subjects": list(subjects.values("id","name")[:500]), "topics": []}
+        response = {"sources": SOURCES, "templates": study_templates(), "subjects": list(subjects.values("id","name")[:500]), "topics": []}
         if "subject" in data:
             subject = get_object_or_404(subjects, pk=data["subject"])
             topics = Topic.objects.filter(institution=institution, subject=subject, is_active=True).order_by("name","pk")
@@ -181,3 +184,43 @@ class MyProgrammes(StudentView):
     def get(self, request):
         candidate = self.candidate(request)
         return self.paginate(eligible_programmes(candidate), request, lambda page: programme_rows(page,candidate.institution,candidate))
+
+class StaffCoverage(StaffView):
+    def get(self, request, version_id):
+        institution = self.institution(request)
+        version = get_object_or_404(syllabuses(institution),pk=version_id)
+        # At most 200 entries per edition; aggregate all for the exact denominators.
+        rows = coverage_entries(institution,version,list(version.entries.all()))
+        summary = {"entries":len(rows),"mapped":sum(r["mapped"] for r in rows),
+                   "with_approved_bank":sum(r["approved_questions"]>0 for r in rows),
+                   "with_attached_questions":sum(r["attached_questions"]>0 for r in rows),
+                   "with_released_evidence":sum(r["observations"]>0 for r in rows)}
+        response = self.paginate(rows,request)
+        response.data["summary"] = summary
+        return response
+
+
+class StaffFormats(StaffView):
+    def get(self, request):
+        self.institution(request)
+        return Response({"formats":format_references(),"utme":{"questions":180,"minutes":120,"sections":4,"english_questions":60,"other_questions":40}})
+
+
+class FormatInput(serializers.Serializer):
+    profile = serializers.IntegerField(min_value=1)
+    format = serializers.CharField(max_length=50)
+
+
+class StaffFormatCheck(StaffView):
+    def get(self, request):
+        institution = self.institution(request)
+        serializer = FormatInput(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(check_format(institution,serializer.validated_data["profile"],serializer.validated_data["format"]))
+
+
+class StaffProgrammeFormat(StaffView):
+    def get(self, request, programme_id):
+        institution = self.institution(request)
+        programme = get_object_or_404(programmes(institution),pk=programme_id,board="jamb")
+        return Response(check_utme_programme(institution,programme))

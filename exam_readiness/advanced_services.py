@@ -90,7 +90,7 @@ def evidence_for_entries(candidate, version, entries):
     # Only exact locally mapped topics, current same-tenant/subject ownership, and released result rows.
     ids = [entry.local_topic_id for entry in entries if entry.local_topic_id is not None]
     valid_topics = set(Topic.objects.filter(institution=candidate.institution, subject_id=version.subject_id,
-                                            pk__in=ids).values_list("pk", flat=True))
+                                            pk__in=ids,is_active=True).values_list("pk", flat=True))
     counts = ResultQuestion.objects.filter(result__in=results, attempt_question__attempt_id=F("result__attempt_id"),
         attempt_question__question__institution=candidate.institution,
         attempt_question__question__subject_id=version.subject_id,
@@ -115,7 +115,9 @@ def evidence_for_entries(candidate, version, entries):
             state = "on_local_target" if score >= version.target_percentage else "review_recommended"
         output.append({"code":entry.code, "label":entry.label, "mapped":mapped, "valid_questions":row["valid"] if mapped else 0,
             "invalid_questions":row["invalid"] if mapped else 0, "assessments":row["papers"] if mapped else 0,
-            "correct":row["correct"] if mapped else 0, "percentage":score if mapped else None, "state":state})
+            "correct":row["correct"] if mapped else 0, "percentage":score if mapped else None, "state":state,
+            "next_action":{"unmapped":"ask_for_mapping","insufficient_evidence":"collect_practice_evidence",
+                "review_recommended":"revise_then_practise","on_local_target":"maintain_with_spaced_practice"}[state]})
     return output
 
 

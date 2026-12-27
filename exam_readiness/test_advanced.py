@@ -144,3 +144,63 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertEqual(response.status_code,404)
         self.assertEqual(self.get(f"syllabus/{version}/entries/",self.other_school.pk).status_code,404)
         self.assertEqual(self.get("syllabus/",self.other_school.pk).data["count"],0)
+
+    def test_reference_templates_and_known_format_checks(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="Algebra")
+        pa,_,_=self.mock("Paper A",topic)
+        pb,_,_=self.mock("Paper B",topic)
+        options=self.get("syllabus/options/").data
+        self.assertEqual(len(options["templates"]),7)
+        self.assertTrue(all(t["scope"]=="starter_outline" and t["entries"] for t in options["templates"]))
+        formats=self.get("formats/").data
+        self.assertEqual((formats["utme"]["questions"],formats["utme"]["minutes"]),(180,120))
+        self.assertIsNone(next(f for f in formats["formats"] if f["id"]=="waec-maths")["questions"])
+        response=self.get(f"formats/check/?profile={pa}&format=jamb-other")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response.data["actual_questions"],1)
+        self.assertEqual(response.data["actual_minutes"],20)
+        self.assertFalse(response.data["checks"]["questions_match"])
+        self.assertFalse(response.data["checks"]["options_match"])
+        self.assertIsNone(response.data["checks"]["duration_matches"])
+        self.assertFalse(response.data["official_equivalence"])
+        self.assertEqual(self.get(f"formats/check/?profile={pa}&format=waec-maths").status_code,404)
+        programme=self.post("programmes/",{"board":"jamb","title":"Local series","profile_ids":[pa,pb]}).data["id"]
+        report=self.get(f"programmes/{programme}/format/").data
+        self.assertFalse(report["checks"]["four_distinct_subjects"])
+        self.assertFalse(report["single_timer"])
+        self.assertFalse(report["official_equivalence"])
+        self.client.force_authenticate(self.student)
+        self.assertIn(self.get("formats/").status_code,(403,404))
+
+    def test_coverage_denominators_and_personalised_revision(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="Algebra")
+        _,a,ao=self.mock("Paper A",topic)
+        _,b,bo=self.mock("Paper B",topic)
+        version=self.syllabus(topic).data["id"]
+        self.assertEqual(self.post(f"syllabus/{version}/activation/",{"active":True}).status_code,200)
+        path=f"syllabus/{version}/coverage/"
+        report=self.get(path)
+        self.assertEqual(report.status_code,200,report.data)
+        self.assertEqual(report["Cache-Control"],"private, no-store")
+        self.assertEqual(report.data["summary"],{"entries":2,"mapped":1,"with_approved_bank":1,
+            "with_attached_questions":1,"with_released_evidence":0})
+        mapped,unmapped=report.data["results"]
+        self.assertEqual((mapped["approved_questions"],mapped["attached_questions"],mapped["observations"]),(2,2,0))
+        self.assertEqual(unmapped["state"],"unmapped")
+        first=self.grade(a,ao)
+        second=self.grade(b,bo,False)
+        publish_result(first.pk,actor=self.admin)
+        self.assertEqual(self.get(path).data["results"][0]["observations"],1)
+        self.client.force_authenticate(self.student)
+        evidence=f"my/syllabuses/{version}/evidence/"
+        self.assertEqual(self.get(evidence).data["results"][0]["next_action"],"collect_practice_evidence")
+        self.assertEqual(self.get(evidence).data["results"][1]["next_action"],"ask_for_mapping")
+        self.assertIn(self.get(path).status_code,(403,404))
+        publish_result(second.pk,actor=self.admin)
+        self.assertEqual(self.get(evidence).data["results"][0]["next_action"],"maintain_with_spaced_practice")
+        self.client.force_authenticate(self.admin)
+        report=self.get(path).data
+        self.assertEqual(report["summary"]["with_released_evidence"],1)
+        self.assertEqual((report["results"][0]["observations"],report["results"][0]["learners"]),(2,1))
+        withhold_result(second.pk,actor=self.admin)
+        self.assertEqual(self.get(path).data["results"][0]["observations"],1)

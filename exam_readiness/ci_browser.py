@@ -1,0 +1,88 @@
+"""Real Chromium smoke test, only on an empty, disposable GitHub CI database."""
+import os
+
+URL = "http://localhost:5173"
+
+
+def guard():
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("DJANGO_SETTINGS_MODULE") != "config.settings.postgres_ci"
+        or os.environ.get("DATABASE_URL") != "postgresql://madaar_ci:github-ci-only@127.0.0.1:5432/madaar_ci"):
+        raise RuntimeError("Only the disposable GitHub PostgreSQL environment is allowed.")
+
+
+def seed():
+    guard()
+    from accounts.models import User
+    from rest_framework.test import APIClient
+    from questions.models import Topic
+    from results.services import publish_result
+    from .test_advanced import AdvancedReadinessTests
+    if User.objects.exists():
+        raise RuntimeError("Browser fixture database is not empty.")
+    AdvancedReadinessTests.setUpTestData()
+    fixture = AdvancedReadinessTests()
+    fixture.client = APIClient()
+    fixture.setUp()
+    topic = Topic.objects.create(institution=fixture.school, subject=fixture.subject, name="Algebra")
+    _, a, ao = fixture.mock("Browser Paper A", topic)
+    _, b, bo = fixture.mock("Browser Paper B", topic)
+    version = fixture.syllabus(topic).data["id"]
+    assert fixture.post(f"syllabus/{version}/activation/", {"active": True}).status_code == 200
+    for exam, options, correct in [(a, ao, True), (b, bo, False)]:
+        publish_result(fixture.grade(exam, options, correct).pk, actor=fixture.admin)
+
+
+def signed_in(browser, email, viewport):
+    ctx = browser.new_context(viewport=viewport, locale="en-US")
+    response = ctx.request.get(URL + "/api/v1/auth/csrf/")
+    assert response.ok, response.status
+    response = ctx.request.post(URL + "/api/v1/auth/login/", data={"email": email, "password": "Safe-pass-8392"},
+                                headers={"X-CSRFToken": response.json()["csrfToken"], "Origin": URL})
+    assert response.ok, (response.status, response.text())
+    return ctx
+
+
+def run():
+    guard()
+    from playwright.sync_api import sync_playwright, expect
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        staff = signed_in(browser, "admin-mark@example.test", {"width": 1366, "height": 900})
+        page = staff.new_page()
+        page.goto(URL + "/app/exam-readiness")
+        expect(page.get_by_role("heading", name="External Exam Readiness")).to_be_visible(timeout=20000)
+        page.get_by_role("button", name="New edition", exact=True).click()
+        page.get_by_label("Starter study map").select_option(label="Mathematics", timeout=15000)
+        page.get_by_role("button", name="Use outline").click()
+        expect(page.get_by_label("Outline label").first).to_have_value("Number systems and computation")
+        expect(page.get_by_role("button", name="Save edition")).to_be_disabled()
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        page.get_by_role("button", name="View mapping").click()
+        page.get_by_role("button", name="View coverage").click()
+        expect(page.get_by_role("heading", name="Institution coverage")).to_be_visible()
+        expect(page.get_by_text("2 approved · 2 attached · 1 learners with evidence", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Format check", exact=True).click()
+        page.get_by_label("Reference paper").select_option("jamb-other")
+        page.get_by_label("Registered mock").select_option(label="Browser Paper A · Maths")
+        page.get_by_role("button", name="Check format", exact=True).click()
+        expect(page.get_by_text("Known fields only; not official equivalence.")).to_be_visible()
+        expect(page.get_by_text("Review", exact=True).first).to_be_visible()
+        staff.close()
+        learner = signed_in(browser, "student-mark@example.test", {"width": 390, "height": 844})
+        page = learner.new_page()
+        page.goto(URL + "/student/exam-readiness")
+        expect(page.get_by_role("heading", name="Exam Readiness", exact=True)).to_be_visible(timeout=20000)
+        page.get_by_role("button", name="Review evidence").click()
+        expect(page.get_by_text("Keep this topic fresh with spaced practice.")).to_be_visible()
+        expect(page.get_by_text("Ask your teacher to map this topic.")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "Mobile page overflows"
+        denied = learner.request.get(URL + "/api/v1/exam-readiness/formats/")
+        assert denied.status in (403, 404)
+        learner.close()
+        browser.close()
+    print("PASS: real Chromium staff starter map, coverage and format checks; mobile learner revision and role isolation.")
+
+
+if __name__ == "__main__":
+    run()
