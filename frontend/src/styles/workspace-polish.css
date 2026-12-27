@@ -298,3 +298,50 @@
   background: var(--color-disabled);
   cursor: not-allowed;
 }
+
+/* Student browsing pages had fixed light backgrounds that made dark-mode
+   text extremely faint. Use the same theme-aware surfaces as management. */
+:is(.institutional-shell,.platform-board,.student-layout:not(.student-layout--exam)) .empty-state {
+  background: var(--work-surface);
+  border-color: transparent;
+  border-radius: .85rem;
+  box-shadow: var(--work-shadow);
+}
+.student-layout:not(.student-layout--exam) :is(
+  .student-welcome, .student-welcome__identity, .student-help-strip, .portal-load-error,
+  .result-table-wrap, .student-exam-card, .student-mini-card, .student-result-mini
+) {
+  background: var(--work-surface);
+  border-color: transparent;
+  box-shadow: var(--work-shadow);
+}
+.student-layout:not(.student-layout--exam) :is(
+  .student-exam-card__facts > span, .exam-detail-facts > span, .exam-instructions,
+  .result-detail-summary > p, .result-review-item dl > div, .student-exam-tabs,
+  .result-table th
+) {
+  background: var(--work-field);
+  border-color: transparent;
+}
+.student-layout:not(.student-layout--exam) .student-exam-tabs button.is-active {
+  background: var(--work-action-ink);
+  color: var(--work-surface);
+  font-weight: 700;
+}
+.student-layout:not(.student-layout--exam) .student-section-heading > div {
+  display: grid;
+  gap: .2rem;
+}
+.student-layout:not(.student-layout--exam) .student-section-heading {
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.student-layout:not(.student-layout--exam) .student-welcome h1 {
+  font-size: clamp(1.65rem, 3vw, 2.4rem);
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.student-layout:not(.student-layout--exam) .empty-state {
+  min-height: 8rem;
+  padding: 1.25rem;
+}
