@@ -251,7 +251,7 @@ async function applicationRoutes(run, obsoleteExams = false) {
       else if (key === '7:11:form') data = { options, exam: fixtureExam }
       else if (key.startsWith('7:11:readiness:')) data = { count: 1, results: [] }
       else if (key.startsWith('7:11:access-eligibility:')) data = { count: 1, eligible_count: 1, results: [] }
-      else if (key === '7:setup-options') data = options
+      else if (key.startsWith('7:setup-options')) data = options
       else if (key.startsWith('7:11:questions')) data = { count: 1, results: [{ id: 1, order: 1, marks: '2.00', question }] }
       else if (key.startsWith('7:11:candidates:')) data = { mode: 'access_code', workflow_status: 'draft', window: 'open', count: 1, results: [{ id: 5, candidate_id: 'C-1', name: 'Amina Candidate', status: 'active' }] }
       else if (/^7:11:(overview|submissions|results|reports):/.test(key)) data = { count: 1, results: [{ candidate: 5, candidate_id: 'C-1', name: 'Amina Candidate', submission_status: 'not_started', result: null }], summary: { total_candidates: 1, not_started_count: 1, in_progress_count: 0, submitted_count: 0, auto_submitted_count: 0, not_submitted_count: 0, results_count: 0, average_percentage: null, pass_rate: null, highest_percentage: null, lowest_percentage: null }, delivery_supported: true }
@@ -301,7 +301,9 @@ test('actual application routes render Exams list, create, detail and edit pages
   assert.match(create.markup, /How will candidates enter this exam/)
   assert.match(create.markup, /Quick Exam/)
   assert.match(create.markup, /Through their account/)
-  assert.doesNotMatch(create.markup, /name="title"/)
+  assert.match(create.markup, /name="title"/)
+  assert.match(create.markup, /<details[^>]*class="exam-wide exam-advanced"/)
+  assert.match(create.markup, /Create &amp; add questions/)
   assert.deepEqual(create.calls, ['7:new:form']) // The literal new route wins over :assessmentId.
   const detail = render('/app/exams/11')
   assert.match(detail.markup, /Exam sections/)

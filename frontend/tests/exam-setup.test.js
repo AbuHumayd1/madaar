@@ -244,9 +244,10 @@ test('Quick delivery keeps Candidates direct assignment controls and legacy elig
   fixture.data={groups:[],results:[candidate],count:1}
   const nodes=draw('candidates',module.CandidatesSetup,{exam:{...exam,candidate_access:'access_code',quick_access_configured:true}})
   assert.ok(nodes.some(node=>node.props?.children==='Add Candidates'))
-  assert.ok(nodes.some(node=>node.type==='option' && node.props.value==='assigned_group' && node.props.disabled))
-  await nodes.find(node=>node.type==='form').props.onSubmit({preventDefault(){}})
-  assert.deepEqual(fixture.calls[0].options.body,{candidate_access:'access_code',group:null})
+  // Quick eligibility is immutable: remove the redundant form, not the
+  // direct assignment action, and do not send a mutation to reconfirm it.
+  assert.ok(!nodes.some(node=>node.type==='form' || node.type==='select'))
+  assert.deepEqual(fixture.calls, [])
 }))
 
 test('late picker completion cannot refresh a disposed exam workspace', async () => controller(async (fixture,draw) => {

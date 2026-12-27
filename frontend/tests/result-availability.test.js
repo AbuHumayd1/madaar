@@ -144,7 +144,8 @@ test('actual edit controller loads existing fields and saves the selected manual
   const fields = nodes.find(node => node.type?.name === 'ExamFields')
   assert.equal(fields.props.values.result_visibility, 'hidden')
   assert.equal(fields.props.values.result_release_mode, 'approval_required')
-  const element = Fields(fields.props).props.children[1].find(node => node?.props?.id === 'result-availability')
+  const walk = node => node && typeof node === 'object' ? [node, ...React.Children.toArray(node.props?.children).flatMap(walk)] : []
+  const element = walk(Fields(fields.props)).find(node => node?.props?.id === 'result-availability')
   element.props.children[0].props.children[1].props.onChange({ target: { value: 'manual' } })
   nodes = draw()
   await nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })

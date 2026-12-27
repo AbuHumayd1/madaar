@@ -13,7 +13,7 @@ export function useExamCopy() {
     const count = text.match(/^(Question|questions) (\d+)$|^(\d+) questions$/)
     const arabic = count ? `${count[1] === 'Question' ? 'السؤال' : 'الأسئلة'} ${count[2] || count[3]}` : setupCopy[text] || outcomesCopy[text] || examCopy[text] || text
     const english = text.includes('_') ? text.replaceAll('_', ' ').replace(/^./, value => value.toUpperCase()) : text.replace(/^./, value => value.toUpperCase())
-    const actions = { 'submit-review': 'Submit for Review', 'request-changes': 'Request Changes', approve: 'Approve', schedule: 'Schedule', reopen: 'Reopen', archive: 'Archive' }
+    const actions = { 'submit-review': 'Submit for Review', 'request-changes': 'Request Changes', approve: 'Approve', schedule: 'Schedule', reopen: 'Reopen', archive: 'Archive', 'approve-and-schedule': 'Approve & schedule' }
     return label(actions[text] || english, arabic)
   }, direction }
 }
