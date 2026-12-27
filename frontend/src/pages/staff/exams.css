@@ -104,3 +104,15 @@
   .exam-guided-steps a { min-width:0; white-space:normal; overflow-wrap:anywhere; }
   .exam-step-number { flex:none; }
 }
+
+/* In-place subject creation keeps the exam draft mounted; the dialog is a
+   sibling of the exam form so its submit can never submit the exam. */
+.exam-subject-field { display: grid; gap: .4rem; min-width: 0; }
+.exam-subject-field > small { color: var(--color-muted); font-size: .82rem; }
+.exam-subject-field .exam-subject-create { justify-self: start; min-height: 44px; }
+.exam-inline-subject-form { gap: .85rem; }
+.exam-inline-subject-code > summary { cursor: pointer; font-size: .9rem; color: var(--text-muted); padding-block: .4rem; }
+.exam-inline-subject-code .form-field { margin-block-start: .5rem; }
+.exam-create-page .ui-modal { background: var(--surface); color: var(--text); }
+.exam-create-page .ui-modal__header { border-block-end-color: transparent; }
+.exam-create-page .ui-modal__header .icon-button { color: var(--text); }
