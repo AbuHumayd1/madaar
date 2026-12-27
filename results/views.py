@@ -84,6 +84,12 @@ class AttemptMarkView(WorkspaceAccessMixin, APIView):
         attempt = get_object_or_404(Attempt.objects.select_related("institution"), pk=attempt_id,
                                     institution=resolve_institution_context(request, MARKER_ROLES))
         _require_role(request.user, MARKER_ROLES, attempt.institution_id)
+        from institutions.entitlements import capability_decision
+        if capability_decision(attempt.institution, "advanced_assessment")["allowed"]:
+            # Serialize the check with initial marking and approved regrading.
+            Attempt.objects.select_for_update(of=("self",)).get(pk=attempt.pk)
+            if Result.objects.filter(attempt=attempt).exists():
+                raise PermissionDenied("Request a reviewed regrade for an existing result.")
         result = mark_attempt(attempt.pk, actor=request.user)
         result = Result.objects.select_related("candidate", "assessment").prefetch_related("questions__attempt_question").get(pk=result.pk)
         return Response(StaffResultSerializer(result).data)

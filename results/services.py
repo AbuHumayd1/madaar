@@ -73,7 +73,7 @@ def _eligible_for_immediate_publish(attempt, now):
 
 
 @transaction.atomic
-def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None):
+def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None, allow_auto_publish=True):
     now = now or timezone.now()
     try:
         attempt = locked_get(Attempt.objects.select_related("assessment", "candidate", "institution"), pk=attempt_id)
@@ -112,7 +112,7 @@ def mark_attempt(attempt_id, *, now=None, actor=None, publication_at=None):
     result.passed = passed
     was_published = result.status == Result.Status.PUBLISHED
     if result.status not in (Result.Status.PUBLISHED, Result.Status.WITHHELD):
-        if (attempt.assessment.result_release_mode == attempt.assessment.ResultReleaseMode.IMMEDIATE
+        if (allow_auto_publish and attempt.assessment.result_release_mode == attempt.assessment.ResultReleaseMode.IMMEDIATE
                 and _eligible_for_immediate_publish(attempt, publication_at or now)):
             result.status = Result.Status.PUBLISHED
             result.published_at = now

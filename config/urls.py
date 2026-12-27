@@ -39,6 +39,7 @@ urlpatterns += [path("api/v1/teaching-learning/", include("teaching_learning.url
 urlpatterns += [path('api/v1/workspace-billing/', include('institutions.subscription_urls'))]
 urlpatterns += [path("api/v1/results/", include("results.urls"))]
 urlpatterns += [path("api/v1/academic-records/", include("academic_records.urls"))]
+urlpatterns += [path("api/v1/assessment-intelligence/", include("assessment_intelligence.urls"))]
 
 urlpatterns += [path("api/v1/platform/overview/", PlatformOverviewView.as_view(), name="platform-overview"),
                 path("api/v1/platform/exams/", PlatformExamsView.as_view(), name="platform-exams")]
