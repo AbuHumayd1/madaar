@@ -9,7 +9,7 @@ from questions.models import Topic
 from subjects.models import Subject
 from .models import PreparationAssessment, MockPaper
 from .services import eligible_profiles, released_results
-from .source_directory import SOURCES, resource_directory
+from .source_directory import SOURCES, resource_directory, nbais_historical_reference
 from .reference_templates import study_templates
 from .coverage import coverage_entries
 from .paper_specifications import specifications, spec_data, create_specification
@@ -61,7 +61,7 @@ class SyllabusOptions(StaffView):
         institution = self.institution(request)
         data = self.filters(request)
         subjects = Subject.objects.filter(institution=institution).order_by("name","pk")
-        response = {"sources": SOURCES, "templates": study_templates(), "subjects": list(subjects.values("id","name")[:500]), "topics": []}
+        response = {"sources": SOURCES, "templates": study_templates(), "nbais_historical": nbais_historical_reference(), "subjects": list(subjects.values("id","name")[:500]), "topics": []}
         if "subject" in data:
             subject = get_object_or_404(subjects, pk=data["subject"])
             topics = Topic.objects.filter(institution=institution, subject=subject, is_active=True).order_by("name","pk")

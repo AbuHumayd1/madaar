@@ -106,6 +106,26 @@ NBAIS_HISTORICAL_GROUPS = (
 )
 
 
+def nbais_historical_reference():
+    return {
+        "edition":"June/July 2024",
+        "published_on":"2024-06-11",
+        "source_url":NBAIS_TIMETABLE,
+        "scope":"historical_timetable_only",
+        "groups":[{"subject":name,"subject_ar":arabic,"papers":list(papers)}
+                  for name,arabic,papers in NBAIS_HISTORICAL_GROUPS],
+    }
+
+
+def is_nbais_historical_reference(board, url):
+    # Called after URL validation during creation; tolerate malformed legacy data on read.
+    try:
+        return board == "nbais" and urlsplit(url).hostname in HOSTS["nbais"] and (
+            urlsplit(url).path.rstrip("/").lower() == urlsplit(NBAIS_TIMETABLE).path)
+    except (TypeError, ValueError):
+        return False
+
+
 def resource_directory():
     """Public references only. No tenant, learner, or question-bank content."""
     direct = {row["label"]:row["url"] for row in SOURCES["jamb"] if row["kind"]=="subject_reference"}
@@ -132,13 +152,6 @@ def resource_directory():
             {"id":"nbais-science","subject":"Science stream","url":SOURCES["nbais"][1]["url"],"access":"programme_guidance","edition_status":"authorized_copy_required"},
             {"id":"nbais-access","subject":"Syllabus access","url":SOURCES["nbais"][2]["url"],"access":"registration_guidance","edition_status":"authorized_copy_required"},
         ],
-        "nbais_historical": {
-            "edition":"June/July 2024",
-            "published_on":"2024-06-11",
-            "source_url":NBAIS_TIMETABLE,
-            "scope":"historical_timetable_only",
-            "groups":[{"subject":name,"subject_ar":arabic,"papers":list(papers)}
-                      for name,arabic,papers in NBAIS_HISTORICAL_GROUPS],
-        },
+        "nbais_historical": nbais_historical_reference(),
         "checked_on":"2026-12-28",
     }

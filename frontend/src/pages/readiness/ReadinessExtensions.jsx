@@ -53,7 +53,7 @@ function Board({value,change,t,disabled=false}) {
 function SyllabusBuilder({t,close,refresh}) {
   const [board,setBoard]=useState('jamb'),[subject,setSubject]=useState(''),[edition,setEdition]=useState(''),[url,setUrl]=useState(''),[reference,setReference]=useState(''),[target,setTarget]=useState('60'),[minimum,setMinimum]=useState('5'),[confirmed,setConfirmed]=useState(false),[entries,setEntries]=useState([{id:1,code:'',label:'',local_topic:''}])
   const sequence=useRef(2)
-  const [templateId,setTemplateId]=useState('')
+  const [templateId,setTemplateId]=useState(''),[historicalGroup,setHistoricalGroup]=useState('')
   const [outlineText,setOutlineText]=useState(''),[outlineError,setOutlineError]=useState(''),[outlinePage,setOutlinePage]=useState(1)
   const [reviewed,setReviewed]=useState(false),[expected,setExpected]=useState('')
   function resetReview(){setReviewed(false);setExpected('');setConfirmed(false)}
@@ -67,8 +67,24 @@ function SyllabusBuilder({t,close,refresh}) {
   const state=useRead('syllabus/options/?'+query({subject}),0,true)
   const options=state.data
   const {busy,error,save}=useSave(refresh)
-  const sources=options?.sources?.[board]||[]
+  const historical=options?.nbais_historical
+  const sources=[...(options?.sources?.[board]||[]),...(board==='nbais'&&historical?[{url:historical.source_url,label:t('2024 provisional timetable','جدول ٢٠٢٤ المؤقت')}]:[])]
   const templates=(options?.templates||[]).filter(item=>item.board===board)
+  const provisional=board==='nbais'&&url.toLowerCase().includes('/june-july-2024-examination-table')
+  function useHistorical(name){
+    setHistoricalGroup(name)
+    const group=historical?.groups.find(row=>row.subject===name)
+    if(!group)return
+    setEdition('NBAIS 2024 · provisional '+group.subject);setUrl(historical.source_url)
+    setReference('June/July 2024 timetable · '+group.subject+' · papers '+group.papers.join(', ')+'; local topics only')
+    resetReview()
+  }
+  function useLocalTopics(){
+    if(!options?.topics?.length)return
+    if(entries.some(e=>e.label||e.code||e.local_topic)&&!window.confirm(t('Replace the unsaved outline?','استبدال المسودة؟')))return
+    setEntries(options.topics.map(topic=>({id:sequence.current++,code:'LOCAL-'+topic.id,label:topic.name,local_topic:String(topic.id)})))
+    setOutlinePage(1);resetReview()
+  }
   function applyTemplate(){
     const template=templates.find(item=>item.id===templateId)
     if(!template)return
@@ -77,11 +93,11 @@ function SyllabusBuilder({t,close,refresh}) {
     setEntries(template.entries.map(e=>({...e,id:sequence.current++,local_topic:''})));setOutlinePage(1);resetReview()
   }
   function patch(id,key,value){setConfirmed(false);if(key!=='local_topic')resetReview();setEntries(items=>items.map(item=>item.id===id?{...item,[key]:value}:item))}
-  function submit(event){event.preventDefault();save('syllabus/',{board,subject:Number(subject),edition:edition.trim(),source_url:url.trim(),source_reference:reference.trim(),target_percentage:target,minimum_questions:Number(minimum),confirmed_source:confirmed,outline_scope:reviewed?'reviewed_complete':'local',expected_entries:reviewed?Number(expected):null,entries:entries.map(e=>({code:e.code.trim(),label:e.label.trim(),local_topic:e.local_topic?Number(e.local_topic):null}))},close)}
+  function submit(event){event.preventDefault();save('syllabus/',{board,subject:Number(subject),edition:edition.trim(),source_url:url.trim(),source_reference:reference.trim(),target_percentage:target,minimum_questions:Number(minimum),confirmed_source:confirmed,outline_scope:reviewed&&!provisional?'reviewed_complete':'local',expected_entries:reviewed&&!provisional?Number(expected):null,entries:entries.map(e=>({code:e.code.trim(),label:e.label.trim(),local_topic:e.local_topic?Number(e.local_topic):null}))},close)}
   return <form className="readiness-registration" onSubmit={submit}>
     <h3>{t('New syllabus edition','إصدار منهج جديد')}</h3>
     <div className="readiness-grid">
-      <Board value={board} change={v=>{setBoard(v);setUrl('');setTemplateId('');resetReview()}} t={t} disabled={busy}/>
+      <Board value={board} change={v=>{setBoard(v);setUrl('');setTemplateId('');setHistoricalGroup('');resetReview()}} t={t} disabled={busy}/>
       <label>{t('Institution subject','مادة المؤسسة')}<select className="form-control" required value={subject} disabled={busy} onChange={e=>{setSubject(e.target.value);setEntries(items=>items.map(i=>({...i,local_topic:''})));resetReview()}}><option value="">{t('Select subject','اختر المادة')}</option>{(options?.subjects||[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <label>{t('Edition / local revision','الإصدار / المراجعة المحلية')}<input className="form-control" maxLength={100} required value={edition} onChange={e=>{setEdition(e.target.value);resetReview()}} disabled={busy}/></label>
       <label>{t('Local target (%)','الهدف المحلي (%)')}<input className="form-control" required type="number" min="0" max="100" step=".01" value={target} onChange={e=>setTarget(e.target.value)} disabled={busy}/></label>
@@ -89,8 +105,12 @@ function SyllabusBuilder({t,close,refresh}) {
     </div>
     {templates.length>0&&<div className="readiness-actions"><label>{t('Source topic map','خريطة موضوعات المصدر')}<select className="form-control" value={templateId} onChange={e=>setTemplateId(e.target.value)} disabled={busy}><option value="">{t('Choose a subject outline','اختر مخطط مادة')}</option>{templates.map(item=><option key={item.id} value={item.id}>{item.subject}</option>)}</select></label><Button variant="outline" disabled={busy||!templateId} onClick={applyTemplate}>{t('Use outline','استخدم المخطط')}</Button></div>}
     {templates.length>0&&<small>{t('Topic labels refer to PDF pages (P01 = page 1). Confirm the applicable edition and map local topics before activation.','تشير رموز الموضوعات إلى صفحات الملف. تحقق من الإصدار واربط الموضوعات المحلية قبل التفعيل.')}</small>}
+    {board==='nbais'&&historical&&<div className="readiness-registration">
+      <label>{t('Use 2024 provisional reference','استخدم مرجع ٢٠٢٤ المؤقت')}<select className="form-control" value={historicalGroup} disabled={busy} onChange={e=>useHistorical(e.target.value)}><option value="">{t('Choose historical subject','اختر المادة التاريخية')}</option>{historical.groups.map(row=><option key={row.subject} value={row.subject}>{t(row.subject,row.subject_ar)} · {row.papers.join(', ')}</option>)}</select></label>
+      {provisional&&<><small>{t('Paper list only. Use your own institution topics until the current syllabus arrives.','قائمة أوراق فقط. استخدم موضوعات مؤسستك حتى وصول المنهج الحالي.')}</small><Button variant="outline" disabled={busy||!subject||!options?.topics?.length||options.topics.some(topic=>topic.name.length>160)} onClick={useLocalTopics}>{t('Use existing local topics','استخدم الموضوعات المحلية الموجودة')}</Button></>}
+    </div>}
     <label>{t('Official reference directory','دليل المراجع الرسمية')}<select className="form-control" value={sources.some(s=>s.url===url)?url:''} onChange={e=>{setUrl(e.target.value);resetReview()}} disabled={busy}><option value="">{t('Choose or enter official URL','اختر أو أدخل رابطًا رسميًا')}</option>{sources.map(s=><option key={s.url} value={s.url}>{s.label}</option>)}</select></label>
-    <label>{t('Official HTTPS URL','الرابط الرسمي')}<input className="form-control" type="url" required maxLength={500} value={url} onChange={e=>{setUrl(e.target.value);setConfirmed(false)}} disabled={busy}/></label>
+    <label>{t('Official HTTPS URL','الرابط الرسمي')}<input className="form-control" type="url" required maxLength={500} value={url} onChange={e=>{setUrl(e.target.value);resetReview()}} disabled={busy}/></label>
     {sources.filter(s=>s.url===url).map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>)}
     <label>{t('Edition, page or authorized copy reference','مرجع الإصدار أو الصفحة أو النسخة المصرح بها')}<input className="form-control" required maxLength={300} value={reference} onChange={e=>{setReference(e.target.value);resetReview()}} disabled={busy}/></label>
     <p>{t('Register concise local outline labels and map them to existing question-bank topics. Unmapped items remain visible as gaps. This is a local mapping, not a board-certified syllabus copy.','سجّل عناوين موجزة محلية واربطها بموضوعات بنك الأسئلة. تبقى العناصر غير المرتبطة فجوات ظاهرة. هذه خريطة محلية وليست نسخة معتمدة من الجهة.')}</p>
@@ -104,9 +124,9 @@ function SyllabusBuilder({t,close,refresh}) {
     </div>)}
     {entries.length>25&&<div className="readiness-actions"><Button variant="outline" disabled={outlinePage===1} onClick={()=>setOutlinePage(v=>v-1)}>{t('Previous','السابق')}</Button><span>{outlinePage} / {Math.ceil(entries.length/25)}</span><Button variant="outline" disabled={outlinePage>=Math.ceil(entries.length/25)} onClick={()=>setOutlinePage(v=>v+1)}>{t('Next','التالي')}</Button></div>}
     <div className="readiness-actions"><Button variant="outline" disabled={busy||entries.length>=500} onClick={()=>{resetReview();setEntries(items=>[...items,{id:sequence.current++,code:'',label:'',local_topic:''}]);setOutlinePage(Math.ceil((entries.length+1)/25))}}>{t('Add outline item','إضافة موضوع')}</Button></div>
-    <label className="readiness-confirm"><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>{setReviewed(e.target.checked);setExpected('');setConfirmed(false)}}/>{t('I checked every outline item against the complete authorized edition.','راجعت جميع العناصر مقابل الإصدار الكامل المصرح به.')}</label>
+    <label className="readiness-confirm"><input type="checkbox" checked={reviewed&&!provisional} disabled={busy||provisional} onChange={e=>{setReviewed(e.target.checked);setExpected('');setConfirmed(false)}}/>{t('I checked every outline item against the complete authorized edition.','راجعت جميع العناصر مقابل الإصدار الكامل المصرح به.')}</label>
     {reviewed&&<label>{t('Topic count in the reviewed edition','عدد الموضوعات في الإصدار المراجع')}<input className="form-control" type="number" required min="1" max="500" value={expected} disabled={busy} onChange={e=>{setExpected(e.target.value);setConfirmed(false)}}/></label>}
-    <label className="readiness-confirm"><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/> {t('I checked the applicable source edition and have authorization for the local content.','تحققت من الإصدار المناسب ومصرح لي باستخدام المحتوى المحلي.')}</label>
+    <label className="readiness-confirm"><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/> {provisional?t('I checked the historical reference and have authorization for the local topics.','راجعت المرجع التاريخي ومصرح لي باستخدام الموضوعات المحلية.'):t('I checked the applicable source edition and have authorization for the local content.','تحققت من الإصدار المناسب ومصرح لي باستخدام المحتوى المحلي.')}</label>
     {error&&<p role="alert">{error}</p>}
     <div className="readiness-actions"><Button type="submit" disabled={busy||!confirmed||!subject||(reviewed&&Number(expected)!==entries.length)||entries.some(e=>!e.code.trim()||!e.label.trim())}>{t('Save edition','حفظ الإصدار')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
   </form>
@@ -137,6 +157,7 @@ function SyllabusDetail({row,staff,t,close}) {
   const [page,setPage]=useState(1),[rev,setRev]=useState(0),[coverage,setCoverage]=useState(false)
   const state=useRead((staff?'syllabus/'+row.id+'/entries/':'my/syllabuses/'+row.id+'/evidence/')+'?page='+page,rev,staff)
   return <section className="readiness-panel"><div className="readiness-heading"><h3>{row.subject} · {row.edition}</h3><Button variant="outline" onClick={close}>{t('Close','إغلاق')}</Button></div>
+    {row.historical_reference&&<p>{t('Provisional local outline · 2024 timetable, not a complete official syllabus.','مخطط محلي مؤقت · جدول ٢٠٢٤ وليس منهجًا رسميًا كاملًا.')}</p>}
     <p>{row.source_reference} · <a href={row.source_url} target="_blank" rel="noopener noreferrer">{t('Official source reference','مرجع المصدر الرسمي')}</a></p>
     {!staff&&<p>{t('An on-target indicator requires the local minimum of valid questions across at least two distinct assessments. Unmapped and low-evidence entries are not classified as mastered.','يتطلب مؤشر الهدف الحد الأدنى المحلي من الأسئلة الصالحة عبر تقييمين منفصلين على الأقل. لا تصنف العناصر غير المرتبطة أو محدودة الأدلة على أنها متقنة.')}</p>}
     {staff&&<Button variant="outline" onClick={()=>setCoverage(v=>!v)}>{coverage?t('Hide coverage','إخفاء التغطية'):t('View coverage','عرض التغطية')}</Button>}
@@ -155,7 +176,7 @@ function SyllabusPanel({staff,t}) {
     {creating&&staff&&<SyllabusBuilder t={t} close={()=>setCreating(false)} refresh={refresh}/>}
     <ReadNotice state={state} t={t} retry={refresh}/>
     {mutation.error&&<p role="alert">{mutation.error}</p>}
-    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.board.toUpperCase()} · {row.subject}</strong><small>{row.edition} · {row.entry_count} {t('outline items','عناصر المنهج')} · {row.outline_scope==='reviewed_complete'?t('Staff-reviewed complete outline','مخطط كامل راجعه الموظف'):t('Local outline','مخطط محلي')}{staff?' · '+(row.active?t('Active','نشط'):t('Inactive','غير نشط')):''}</small></div><div className="readiness-actions"><Button variant="outline" onClick={()=>setSelected(row)}>{staff?t('View mapping','عرض الربط'):t('Review evidence','مراجعة الأدلة')}</Button>{staff&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('syllabus/'+row.id+'/activation/',{active:!row.active},()=>setSelected(null))}>{row.active?t('Retire','إيقاف'):t('Activate','تفعيل')}</Button>}</div></div>)}
+    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.board.toUpperCase()} · {row.subject}</strong><small>{row.edition} · {row.entry_count} {t('outline items','عناصر المنهج')} · {row.historical_reference?t('2024 provisional outline','مخطط ٢٠٢٤ المؤقت'):row.outline_scope==='reviewed_complete'?t('Staff-reviewed complete outline','مخطط كامل راجعه الموظف'):t('Local outline','مخطط محلي')}{staff?' · '+(row.active?t('Active','نشط'):t('Inactive','غير نشط')):''}</small></div><div className="readiness-actions"><Button variant="outline" onClick={()=>setSelected(row)}>{staff?t('View mapping','عرض الربط'):t('Review evidence','مراجعة الأدلة')}</Button>{staff&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('syllabus/'+row.id+'/activation/',{active:!row.active},()=>setSelected(null))}>{row.active?t('Retire','إيقاف'):t('Activate','تفعيل')}</Button>}</div></div>)}
     <Page data={state.data} page={page} setPage={v=>{setPage(v);setSelected(null)}} t={t}/>
   </section>{selected&&<SyllabusDetail key={selected.id} row={selected} staff={staff} t={t} close={()=>setSelected(null)}/>}</>
 }
@@ -283,7 +304,7 @@ function OfficialSyllabusPanel({staff,t}) {
       <ul>{historical.groups.map(row=><li key={row.subject}>{t(row.subject,row.subject_ar)} <small>· {t('Papers','الأوراق')} {row.papers.join(', ')}</small></li>)}</ul>
       <Button as="a" variant="outline" href={historical.source_url} target="_blank" rel="noopener noreferrer">{t('Open 2024 timetable','افتح جدول ٢٠٢٤')}</Button>
     </details>}
-    {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>
+    {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>}
   </section>
 }
 export default function ReadinessExtensions({staff,t,available}) {

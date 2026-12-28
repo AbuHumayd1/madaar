@@ -311,6 +311,34 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertIn(self.get("sources/").status_code,(403,404))
 
 
+    def test_nbais_provisional_outline_can_be_replaced_without_losing_history(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="Local practice")
+        historic=self.get("syllabus/options/").data["nbais_historical"]
+        url=historic["source_url"]
+        self.assertEqual(len(historic["groups"]),19)
+        self.assertEqual(self.syllabus(topic,board="nbais",source_url=url,
+            outline_scope="reviewed_complete",expected_entries=2).status_code,400)
+        provisional=self.syllabus(topic,board="nbais",source_url=url,edition="NBAIS 2024 provisional")
+        self.assertEqual(provisional.status_code,201,provisional.data)
+        self.assertTrue(provisional.data["historical_reference"])
+        old_id=provisional.data["id"]
+        self.assertEqual(self.post(f"syllabus/{old_id}/activation/",{"active":True}).status_code,200)
+        self.mock("NBAIS mock",topic,board="nbais")
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.get("my/syllabuses/").data["results"][0]["id"],old_id)
+        self.client.force_authenticate(self.admin)
+        newer=self.syllabus(topic,board="nbais",edition="Replacement local fixture",
+            source_url="https://nbais.gov.ng/about")
+        self.assertEqual(newer.status_code,201,newer.data)
+        self.assertFalse(newer.data["historical_reference"])
+        new_id=newer.data["id"]
+        self.assertEqual(self.post(f"syllabus/{new_id}/activation/",{"active":True}).status_code,200)
+        self.assertFalse(SyllabusVersion.objects.get(pk=old_id).is_active)
+        self.assertEqual(SyllabusVersion.objects.get(pk=old_id).entries.count(),2)
+        self.client.force_authenticate(self.student)
+        rows=self.get("my/syllabuses/").data["results"]
+        self.assertEqual([row["id"] for row in rows],[new_id])
+
     def test_nbais_objective_preparation_and_reference_security(self):
         topic=Topic.objects.create(institution=self.school,subject=self.subject,name="NBAIS practice")
         source="https://nbais.gov.ng/about"

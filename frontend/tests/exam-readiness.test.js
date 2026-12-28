@@ -55,3 +55,10 @@ test('NBAIS historical paper list is separate from official current syllabus map
   assert.ok(source.includes('Past schedule only. Confirm current subjects, paper types and durations'))
   assert.ok(source.includes('Open 2024 timetable'))
 })
+
+test('NBAIS provisional editor keeps historical paper names separate from local topics',()=>{
+  const source=fs.readFileSync(new URL('../src/pages/readiness/ReadinessExtensions.jsx',import.meta.url),'utf8')
+  assert.ok(source.includes('Use 2024 provisional reference'))
+  assert.ok(source.includes('Use existing local topics'))
+  assert.ok(source.includes("reviewed&&!provisional?'reviewed_complete':'local'"))
+})

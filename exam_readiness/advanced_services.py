@@ -15,7 +15,7 @@ from subjects.models import Subject
 from results.models import ResultQuestion
 from .models import SyllabusVersion, SyllabusEntry, MockProgramme, MockPaper
 from .services import CAPABILITY, STAFF, valid_profiles, eligible_profiles, released_results
-from .source_directory import validate_official_reference
+from .source_directory import validate_official_reference, is_nbais_historical_reference
 
 
 def lock_institution(institution, actor):
@@ -46,6 +46,8 @@ def create_syllabus(institution, actor, data):
     if data.get("outline_scope") == "reviewed_complete" and data.get("expected_entries") != len(rows):
         raise ValidationError("The reviewed outline count must match every imported entry.")
     validate_official_reference(data["board"], data["source_url"])
+    if is_nbais_historical_reference(data["board"], data["source_url"]) and data.get("outline_scope") == "reviewed_complete":
+        raise ValidationError("The 2024 NBAIS timetable is not a complete syllabus. Save a provisional local outline instead.")
     subject = get_object_or_404(Subject, pk=data.pop("subject"), institution=institution)
     entry_codes = [r["code"].upper() for r in rows]
     topic_ids = [r["local_topic"] for r in rows if r.get("local_topic") is not None]
@@ -84,7 +86,8 @@ def syllabus_data(version):
     return {"id": version.pk, "board": version.board, "subject": version.subject.name, "edition": version.edition,
             "source_url": version.source_url, "source_reference": version.source_reference, "active": version.is_active,
             "target_percentage": version.target_percentage, "minimum_questions": version.minimum_questions,
-            "outline_scope":version.outline_scope,"expected_entries":version.expected_entries}
+            "outline_scope":version.outline_scope,"expected_entries":version.expected_entries,
+            "historical_reference":is_nbais_historical_reference(version.board, version.source_url)}
 
 
 def evidence_for_entries(candidate, version, entries):
