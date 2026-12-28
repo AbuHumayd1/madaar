@@ -127,7 +127,7 @@ class StaffMark(StaffView):
             raise ValidationError("Withhold the published mark before changing it.")
         from .remote import require_completed_evidence
         require_completed_evidence(row)
-        serializer=MarkInput(data=request.data
+        serializer=MarkInput(data=request.data)
         serializer.is_valid(raise_exception=True)
         data=serializer.validated_data
         if data["score"]>row.max_marks:
