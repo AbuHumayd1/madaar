@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Button from '../../components/common/Button.jsx'
 import { apiFetch, staffApiFetch } from '../../services/api.js'
+import { parseOutline } from './outlineImport.js'
 
 const root='exam-readiness/'
 const boards=['jamb','waec','neco']
@@ -53,6 +54,16 @@ function SyllabusBuilder({t,close,refresh}) {
   const [board,setBoard]=useState('jamb'),[subject,setSubject]=useState(''),[edition,setEdition]=useState(''),[url,setUrl]=useState(''),[reference,setReference]=useState(''),[target,setTarget]=useState('60'),[minimum,setMinimum]=useState('5'),[confirmed,setConfirmed]=useState(false),[entries,setEntries]=useState([{id:1,code:'',label:'',local_topic:''}])
   const sequence=useRef(2)
   const [templateId,setTemplateId]=useState('')
+  const [outlineText,setOutlineText]=useState(''),[outlineError,setOutlineError]=useState(''),[outlinePage,setOutlinePage]=useState(1)
+  const [reviewed,setReviewed]=useState(false),[expected,setExpected]=useState('')
+  function resetReview(){setReviewed(false);setExpected('');setConfirmed(false)}
+  function importOutline(){
+    try{
+      const rows=parseOutline(outlineText)
+      if(entries.some(e=>e.label||e.code||e.local_topic)&&!window.confirm(t('Replace the unsaved outline?','استبدال المسودة؟')))return
+      setEntries(rows.map(e=>({...e,id:sequence.current++})));setOutlinePage(1);setOutlineText('');setOutlineError('');resetReview()
+    }catch(e){setOutlineError(e.message)}
+  }
   const state=useRead('syllabus/options/?'+query({subject}),0,true)
   const options=state.data
   const {busy,error,save}=useSave(refresh)
@@ -63,36 +74,41 @@ function SyllabusBuilder({t,close,refresh}) {
     if(!template)return
     if(entries.some(e=>e.label||e.code||e.local_topic)&&!window.confirm(t('Replace the unsaved outline with this starter map?','استبدال المسودة بالخريطة الأولية؟')))return
     setUrl(template.url);setReference(template.revision+' · '+template.subject+' · local starter outline, not complete');setEdition(template.subject+' · local starter v1');setConfirmed(false)
-    setEntries(template.entries.map(e=>({...e,id:sequence.current++,local_topic:''})))
+    setEntries(template.entries.map(e=>({...e,id:sequence.current++,local_topic:''})));setOutlinePage(1);resetReview()
   }
-  function patch(id,key,value){setEntries(items=>items.map(item=>item.id===id?{...item,[key]:value}:item))}
-  function submit(event){event.preventDefault();save('syllabus/',{board,subject:Number(subject),edition:edition.trim(),source_url:url.trim(),source_reference:reference.trim(),target_percentage:target,minimum_questions:Number(minimum),confirmed_source:confirmed,entries:entries.map(e=>({code:e.code.trim(),label:e.label.trim(),local_topic:e.local_topic?Number(e.local_topic):null}))},close)}
+  function patch(id,key,value){setConfirmed(false);if(key!=='local_topic')resetReview();setEntries(items=>items.map(item=>item.id===id?{...item,[key]:value}:item))}
+  function submit(event){event.preventDefault();save('syllabus/',{board,subject:Number(subject),edition:edition.trim(),source_url:url.trim(),source_reference:reference.trim(),target_percentage:target,minimum_questions:Number(minimum),confirmed_source:confirmed,outline_scope:reviewed?'reviewed_complete':'local',expected_entries:reviewed?Number(expected):null,entries:entries.map(e=>({code:e.code.trim(),label:e.label.trim(),local_topic:e.local_topic?Number(e.local_topic):null}))},close)}
   return <form className="readiness-registration" onSubmit={submit}>
     <h3>{t('New syllabus edition','إصدار منهج جديد')}</h3>
     <div className="readiness-grid">
-      <Board value={board} change={v=>{setBoard(v);setUrl('');setTemplateId('');setConfirmed(false)}} t={t} disabled={busy}/>
-      <label>{t('Institution subject','مادة المؤسسة')}<select className="form-control" required value={subject} disabled={busy} onChange={e=>{setSubject(e.target.value);setEntries(items=>items.map(i=>({...i,local_topic:''})));setConfirmed(false)}}><option value="">{t('Select subject','اختر المادة')}</option>{(options?.subjects||[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <label>{t('Edition / local revision','الإصدار / المراجعة المحلية')}<input className="form-control" maxLength={100} required value={edition} onChange={e=>{setEdition(e.target.value);setConfirmed(false)}} disabled={busy}/></label>
+      <Board value={board} change={v=>{setBoard(v);setUrl('');setTemplateId('');resetReview()}} t={t} disabled={busy}/>
+      <label>{t('Institution subject','مادة المؤسسة')}<select className="form-control" required value={subject} disabled={busy} onChange={e=>{setSubject(e.target.value);setEntries(items=>items.map(i=>({...i,local_topic:''})));resetReview()}}><option value="">{t('Select subject','اختر المادة')}</option>{(options?.subjects||[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <label>{t('Edition / local revision','الإصدار / المراجعة المحلية')}<input className="form-control" maxLength={100} required value={edition} onChange={e=>{setEdition(e.target.value);resetReview()}} disabled={busy}/></label>
       <label>{t('Local target (%)','الهدف المحلي (%)')}<input className="form-control" required type="number" min="0" max="100" step=".01" value={target} onChange={e=>setTarget(e.target.value)} disabled={busy}/></label>
       <label>{t('Minimum valid question observations','أقل عدد من الأسئلة الصالحة')}<input className="form-control" required type="number" min="1" max="100" value={minimum} onChange={e=>setMinimum(e.target.value)} disabled={busy}/></label>
     </div>
     {templates.length>0&&<div className="readiness-actions"><label>{t('Starter study map','خريطة دراسة أولية')}<select className="form-control" value={templateId} onChange={e=>setTemplateId(e.target.value)} disabled={busy}><option value="">{t('Choose a subject outline','اختر مخطط مادة')}</option>{templates.map(item=><option key={item.id} value={item.id}>{item.subject}</option>)}</select></label><Button variant="outline" disabled={busy||!templateId} onClick={applyTemplate}>{t('Use outline','استخدم المخطط')}</Button></div>}
     {templates.length>0&&<small>{t('Reference-based summaries only. Check the official edition, add missing topics and map local topics before activation.','ملخصات مرجعية فقط. تحقق من الإصدار وأضف الموضوعات الناقصة واربط الموضوعات المحلية قبل التفعيل.')}</small>}
-    <label>{t('Official reference directory','دليل المراجع الرسمية')}<select className="form-control" value={sources.some(s=>s.url===url)?url:''} onChange={e=>{setUrl(e.target.value);setConfirmed(false)}} disabled={busy}><option value="">{t('Choose or enter official URL','اختر أو أدخل رابطًا رسميًا')}</option>{sources.map(s=><option key={s.url} value={s.url}>{s.label}</option>)}</select></label>
+    <label>{t('Official reference directory','دليل المراجع الرسمية')}<select className="form-control" value={sources.some(s=>s.url===url)?url:''} onChange={e=>{setUrl(e.target.value);resetReview()}} disabled={busy}><option value="">{t('Choose or enter official URL','اختر أو أدخل رابطًا رسميًا')}</option>{sources.map(s=><option key={s.url} value={s.url}>{s.label}</option>)}</select></label>
     <label>{t('Official HTTPS URL','الرابط الرسمي')}<input className="form-control" type="url" required maxLength={500} value={url} onChange={e=>{setUrl(e.target.value);setConfirmed(false)}} disabled={busy}/></label>
     {sources.filter(s=>s.url===url).map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>)}
-    <label>{t('Edition, page or authorized copy reference','مرجع الإصدار أو الصفحة أو النسخة المصرح بها')}<input className="form-control" required maxLength={300} value={reference} onChange={e=>{setReference(e.target.value);setConfirmed(false)}} disabled={busy}/></label>
+    <label>{t('Edition, page or authorized copy reference','مرجع الإصدار أو الصفحة أو النسخة المصرح بها')}<input className="form-control" required maxLength={300} value={reference} onChange={e=>{setReference(e.target.value);resetReview()}} disabled={busy}/></label>
     <p>{t('Register concise local outline labels and map them to existing question-bank topics. Unmapped items remain visible as gaps. This is a local mapping, not a board-certified syllabus copy.','سجّل عناوين موجزة محلية واربطها بموضوعات بنك الأسئلة. تبقى العناصر غير المرتبطة فجوات ظاهرة. هذه خريطة محلية وليست نسخة معتمدة من الجهة.')}</p>
-    {entries.map((entry,index)=><div key={entry.id} className="readiness-outline-row">
+    <details className="readiness-registration"><summary>{t('Import a complete outline','استيراد مخطط كامل')}</summary><label>{t('Paste authorized topic list (one per line)','ألصق قائمة الموضوعات المصرح بها، سطر لكل موضوع')}<textarea className="form-control" rows={5} maxLength={100000} value={outlineText} onChange={e=>setOutlineText(e.target.value)} disabled={busy}/></label><Button variant="outline" disabled={busy||!outlineText.trim()} onClick={importOutline}>{t('Import topics','استورد الموضوعات')}</Button>{outlineError&&<p role="alert">{outlineError}</p>}</details>
+    <p>{entries.length} {t('outline items','عناصر المنهج')}</p>
+    {entries.slice((outlinePage-1)*25,outlinePage*25).map((entry,index)=><div key={entry.id} className="readiness-outline-row">
       <label>{t('Code','الرمز')}<input className="form-control" required maxLength={40} value={entry.code} onChange={e=>patch(entry.id,'code',e.target.value)} disabled={busy}/></label>
       <label>{t('Outline label','عنوان الموضوع')}<input className="form-control" required maxLength={160} value={entry.label} onChange={e=>patch(entry.id,'label',e.target.value)} disabled={busy}/></label>
       <label>{t('Local topic','الموضوع المحلي')}<select className="form-control" value={entry.local_topic} onChange={e=>patch(entry.id,'local_topic',e.target.value)} disabled={busy}><option value="">{t('Not mapped','غير مرتبط')}</option>{(options?.topics||[]).map(topic=><option key={topic.id} value={topic.id}>{topic.name}</option>)}</select></label>
-      <Button variant="outline" disabled={busy||entries.length===1} onClick={()=>setEntries(items=>items.filter(i=>i.id!==entry.id))}>{t('Remove','إزالة')} {index+1}</Button>
+      <Button variant="outline" disabled={busy||entries.length===1} onClick={()=>{resetReview();setEntries(items=>items.filter(i=>i.id!==entry.id));setOutlinePage(v=>Math.min(v,Math.ceil((entries.length-1)/25)))}}>{t('Remove','إزالة')} {(outlinePage-1)*25+index+1}</Button>
     </div>)}
-    <div className="readiness-actions"><Button variant="outline" disabled={busy||entries.length>=200} onClick={()=>setEntries(items=>[...items,{id:sequence.current++,code:'',label:'',local_topic:''}])}>{t('Add outline item','إضافة موضوع')}</Button></div>
+    {entries.length>25&&<div className="readiness-actions"><Button variant="outline" disabled={outlinePage===1} onClick={()=>setOutlinePage(v=>v-1)}>{t('Previous','السابق')}</Button><span>{outlinePage} / {Math.ceil(entries.length/25)}</span><Button variant="outline" disabled={outlinePage>=Math.ceil(entries.length/25)} onClick={()=>setOutlinePage(v=>v+1)}>{t('Next','التالي')}</Button></div>}
+    <div className="readiness-actions"><Button variant="outline" disabled={busy||entries.length>=500} onClick={()=>{resetReview();setEntries(items=>[...items,{id:sequence.current++,code:'',label:'',local_topic:''}]);setOutlinePage(Math.ceil((entries.length+1)/25))}}>{t('Add outline item','إضافة موضوع')}</Button></div>
+    <label className="readiness-confirm"><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>{setReviewed(e.target.checked);setExpected('');setConfirmed(false)}}/>{t('I checked every outline item against the complete authorized edition.','راجعت جميع العناصر مقابل الإصدار الكامل المصرح به.')}</label>
+    {reviewed&&<label>{t('Topic count in the reviewed edition','عدد الموضوعات في الإصدار المراجع')}<input className="form-control" type="number" required min="1" max="500" value={expected} disabled={busy} onChange={e=>{setExpected(e.target.value);setConfirmed(false)}}/></label>}
     <label className="readiness-confirm"><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/> {t('I checked the applicable source edition and have authorization for the local content.','تحققت من الإصدار المناسب ومصرح لي باستخدام المحتوى المحلي.')}</label>
     {error&&<p role="alert">{error}</p>}
-    <div className="readiness-actions"><Button type="submit" disabled={busy||!confirmed||!subject}>{t('Save edition','حفظ الإصدار')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
+    <div className="readiness-actions"><Button type="submit" disabled={busy||!confirmed||!subject||(reviewed&&Number(expected)!==entries.length)||entries.some(e=>!e.code.trim()||!e.label.trim())}>{t('Save edition','حفظ الإصدار')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
   </form>
 }
 const evidenceLabels={
@@ -139,7 +155,7 @@ function SyllabusPanel({staff,t}) {
     {creating&&staff&&<SyllabusBuilder t={t} close={()=>setCreating(false)} refresh={refresh}/>}
     <ReadNotice state={state} t={t} retry={refresh}/>
     {mutation.error&&<p role="alert">{mutation.error}</p>}
-    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.board.toUpperCase()} · {row.subject}</strong><small>{row.edition} · {row.entry_count} {t('local outline items','عناصر محلية')}{staff?' · '+(row.active?t('Active','نشط'):t('Inactive','غير نشط')):''}</small></div><div className="readiness-actions"><Button variant="outline" onClick={()=>setSelected(row)}>{staff?t('View mapping','عرض الربط'):t('Review evidence','مراجعة الأدلة')}</Button>{staff&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('syllabus/'+row.id+'/activation/',{active:!row.active},()=>setSelected(null))}>{row.active?t('Retire','إيقاف'):t('Activate','تفعيل')}</Button>}</div></div>)}
+    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.board.toUpperCase()} · {row.subject}</strong><small>{row.edition} · {row.entry_count} {t('outline items','عناصر المنهج')} · {row.outline_scope==='reviewed_complete'?t('Staff-reviewed complete outline','مخطط كامل راجعه الموظف'):t('Local outline','مخطط محلي')}{staff?' · '+(row.active?t('Active','نشط'):t('Inactive','غير نشط')):''}</small></div><div className="readiness-actions"><Button variant="outline" onClick={()=>setSelected(row)}>{staff?t('View mapping','عرض الربط'):t('Review evidence','مراجعة الأدلة')}</Button>{staff&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('syllabus/'+row.id+'/activation/',{active:!row.active},()=>setSelected(null))}>{row.active?t('Retire','إيقاف'):t('Activate','تفعيل')}</Button>}</div></div>)}
     <Page data={state.data} page={page} setPage={v=>{setPage(v);setSelected(null)}} t={t}/>
   </section>{selected&&<SyllabusDetail key={selected.id} row={selected} staff={staff} t={t} close={()=>setSelected(null)}/>}</>
 }
@@ -161,30 +177,57 @@ function ProgrammeBuilder({t,close,refresh}) {
     <div className="readiness-actions"><Button type="submit" disabled={busy||chosen.length<2}>{t('Save programme','حفظ البرنامج')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
   </form>
 }
-const checkLabels={subject_label_matches:['Subject label','اسم المادة'],questions_match:['Question count','عدد الأسئلة'],duration_matches:['Duration','المدة'],objective_only:['Objective questions','أسئلة موضوعية'],options_match:['Answer options','خيارات الإجابة'],four_distinct_subjects:['Four distinct subjects','أربع مواد مختلفة'],one_english:['One English section','قسم إنجليزي واحد'],total_questions:['180 questions','١٨٠ سؤالًا'],total_duration:['120 minutes','١٢٠ دقيقة'],section_checks:['Section checks','فحص الأقسام']}
+const checkLabels={combined_exam:['Combined exam','اختبار مركب'],subject_label_matches:['Subject label','اسم المادة'],questions_match:['Question count','عدد الأسئلة'],duration_matches:['Duration','المدة'],objective_only:['Objective questions','أسئلة موضوعية'],options_match:['Answer options','خيارات الإجابة'],four_distinct_subjects:['Four distinct subjects','أربع مواد مختلفة'],one_english:['One English section','قسم إنجليزي واحد'],total_questions:['180 questions','١٨٠ سؤالًا'],total_duration:['120 minutes','١٢٠ دقيقة'],section_checks:['Section checks','فحص الأقسام']}
 function Checks({checks,t}){return <div className="readiness-checks">{Object.entries(checks||{}).map(([key,value])=><div key={key}><span>{t(...(checkLabels[key]||[key,key]))}</span><strong>{value===null?t('Not specified','غير محدد'):value?t('Matches','مطابق'):t('Review','راجع')}</strong></div>)}</div>}
 function ProgrammeFormat({id,t}){
   const [rev,setRev]=useState(0)
   const state=useRead('programmes/'+id+'/format/',rev,true)
   return <div className="readiness-registration"><ReadNotice state={state} t={t} retry={()=>setRev(v=>v+1)}/>{state.data&&<><a href={state.data.source} target="_blank" rel="noopener noreferrer">{state.data.edition}</a><Checks checks={state.data.checks} t={t}/><small>{t('Independent timers: not a single UTME sitting. Subject combinations and official grades are not certified.','مؤقتات مستقلة وليست جلسة رسمية واحدة. لا اعتماد للمجموعات أو الدرجات الرسمية.')}</small></>}</div>
 }
+function SpecificationBuilder({t,close,refresh}){
+  const [fields,setFields]=useState({board:'waec',subject:'',edition:'',paper_name:'',source_url:'',source_reference:'',questions:'',minutes:'',options:'',confirmed_source:false})
+  const subjects=useRead('syllabus/options/',0,true)
+  const {busy,error,save}=useSave(refresh)
+  function update(key,value){setFields(prev=>({...prev,[key]:value,confirmed_source:false}))}
+  const input=(key,label,attrs={})=><label>{label}<input className="form-control" {...attrs} value={fields[key]} disabled={busy} onChange={e=>update(key,e.target.value)}/></label>
+  return <form className="readiness-registration" onSubmit={e=>{e.preventDefault();save('formats/local/',{...fields,subject:Number(fields.subject),questions:Number(fields.questions),minutes:Number(fields.minutes),options:fields.options?Number(fields.options):null},close)}}>
+    <h3>{t('Reviewed objective paper','ورقة موضوعية مراجعة')}</h3>
+    <Board value={fields.board} change={v=>update('board',v)} t={t} disabled={busy}/>
+    <label>{t('Institution subject','مادة المؤسسة')}<select required className="form-control" value={fields.subject} disabled={busy} onChange={e=>update('subject',e.target.value)}><option value="">{t('Select subject','اختر المادة')}</option>{subjects.data?.subjects.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    {input('edition',t('Source edition','إصدار المصدر'),{required:true,maxLength:100})}
+    {input('paper_name',t('Paper name or number','اسم أو رقم الورقة'),{required:true,maxLength:100})}
+    {input('source_url',t('Official HTTPS URL','الرابط الرسمي'),{required:true,type:'url',maxLength:500})}
+    {input('source_reference',t('Page / authorized copy reference','مرجع الصفحة أو النسخة المصرح بها'),{required:true,maxLength:300})}
+    <div className="readiness-grid">{input('questions',t('Question count','عدد الأسئلة'),{required:true,type:'number',min:1,max:1000})}{input('minutes',t('Duration (minutes)','المدة بالدقائق'),{required:true,type:'number',min:1,max:1440})}{input('options',t('Options per question (if specified)','عدد الخيارات إن حدد'),{type:'number',min:2,max:20})}</div>
+    <label className="readiness-confirm"><input type="checkbox" checked={fields.confirmed_source} required disabled={busy} onChange={e=>setFields(prev=>({...prev,confirmed_source:e.target.checked}))}/>{t('I verified these values using the applicable authorized paper specification.','تحققت من القيم باستخدام مواصفات الورقة المصرح بها.')}</label>
+    {error&&<p role="alert">{error}</p>}
+    <div className="readiness-actions"><Button type="submit" disabled={busy||!fields.confirmed_source}>{t('Save reference','حفظ المرجع')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
+  </form>
+}
 function FormatPanel({t}){
+  const [sessionId,setSessionId]=useState(''),[newSpec,setNewSpec]=useState(false),[localPage,setLocalPage]=useState(1)
   const [rev,setRev]=useState(0),[format,setFormat]=useState(''),[profile,setProfile]=useState(''),[page,setPage]=useState(1),[checked,setChecked]=useState(null)
   const references=useRead('formats/',rev,true)
-  const spec=references.data?.formats.find(item=>item.id===format)
+  const local=useRead('formats/local/?page='+localPage,rev,true)
+  const formats=[...(references.data?.formats||[]),...(local.data?.results||[])]
+  const spec=formats.find(item=>item.id===format)
+  const session=references.data?.sessions?.find(item=>item.id===sessionId)
   const choices=useRead(spec?'mock-options/?'+query({board:spec.board,page}):null,rev,true)
   const outcome=useRead(checked?'formats/check/?'+query(checked):null,rev,true)
-  return <section className="readiness-panel"><h2>{t('Exam format check','فحص صيغة الاختبار')}</h2>
+  return <section className="readiness-panel"><div className="readiness-heading"><h2>{t('Exam format check','فحص صيغة الاختبار')}</h2><Button variant="outline" onClick={()=>setNewSpec(v=>!v)}>{t('Add reviewed reference','أضف مرجعًا مراجعًا')}</Button></div>
+    {newSpec&&<SpecificationBuilder t={t} close={()=>setNewSpec(false)} refresh={()=>{setLocalPage(1);setRev(v=>v+1)}}/>}
     <ReadNotice state={references} t={t} retry={()=>setRev(v=>v+1)}/>
-    <label>{t('Reference paper','ورقة مرجعية')}<select className="form-control" value={format} onChange={e=>{setFormat(e.target.value);setProfile('');setPage(1);setChecked(null)}}><option value="">{t('Select reference','اختر المرجع')}</option>{references.data?.formats.map(item=><option value={item.id} key={item.id}>{item.edition} · {item.label}</option>)}</select></label>
-    {spec&&<><a href={spec.source} target="_blank" rel="noopener noreferrer">{t('Official reference','المرجع الرسمي')}</a><p>{spec.questions!=null?spec.questions+' '+t('questions','أسئلة'):t('Count not verified','العدد غير متحقق')} · {spec.minutes!=null?spec.minutes+' '+t('minutes','دقائق'):t('Part of a shared 120-minute UTME','جزء من اختبار موحد مدته ١٢٠ دقيقة')}</p>
-      {spec.other_components.length>0&&<small>{t('Other required components are not simulated here:','الأجزاء الأخرى غير محاكاة هنا:')} {spec.other_components.map(p=>p.label+' ('+p.minutes+' min)').join(' · ')}</small>}
+    <label>{t('Reference paper','ورقة مرجعية')}<select className="form-control" value={format} onChange={e=>{setFormat(e.target.value);setProfile('');setPage(1);setChecked(null)}}><option value="">{t('Select reference','اختر المرجع')}</option>{formats.map(item=><option value={item.id} key={item.id}>{item.edition} · {item.label}{item.staff_reviewed?' · '+t('Staff-reviewed','راجعها الموظف'):''}</option>)}</select></label>
+    <Page data={local.data} page={localPage} setPage={v=>{setLocalPage(v);setFormat('');setProfile('');setChecked(null)}} t={t}/>
+    {spec&&<><a href={spec.source} target="_blank" rel="noopener noreferrer">{t('Official reference','المرجع الرسمي')}</a><p>{spec.staff_reviewed&&<span>{spec.source_reference} · </span>}{spec.questions!=null?spec.questions+' '+t('questions','أسئلة'):t('Count not verified','العدد غير متحقق')} · {spec.minutes!=null?spec.minutes+' '+t('minutes','دقائق'):t('Part of a shared 120-minute UTME','جزء من اختبار موحد مدته ١٢٠ دقيقة')}</p>
+      {spec.other_components.length>0&&<small>{t('Other required components are not simulated here:','الأجزاء الأخرى غير محاكاة هنا:')} {spec.other_components.map(p=>p.label+' ('+(p.minutes==null?t('Not specified','غير محدد'):p.minutes+' min')+')').join(' · ')}</small>}
       <ReadNotice state={choices} t={t} retry={()=>setRev(v=>v+1)}/>
       <label>{t('Registered mock','اختبار تجريبي مسجل')}<select className="form-control" value={profile} onChange={e=>{setProfile(e.target.value);setChecked(null)}}><option value="">{t('Select mock','اختر الاختبار')}</option>{choices.data?.results.map(row=><option key={row.id} value={row.id}>{row.assessment__title} · {row.assessment__subject__name}</option>)}</select></label>
       <Page data={choices.data} page={page} setPage={v=>{setPage(v);setProfile('');setChecked(null)}} t={t}/>
       <Button disabled={!profile} onClick={()=>setChecked({format,profile})}>{t('Check format','افحص الصيغة')}</Button></>}
+    <details className="readiness-registration"><summary>{t('NECO combined paper schedules','جداول أوراق NECO المشتركة')}</summary><label>{t('Subject schedule','جدول المادة')}<select className="form-control" value={sessionId} onChange={e=>setSessionId(e.target.value)}><option value="">{t('Choose subject','اختر المادة')}</option>{references.data?.sessions?.map(item=><option key={item.id} value={item.id}>{item.subject}</option>)}</select></label>{session&&<><a href={session.source} target="_blank" rel="noopener noreferrer">{session.edition}</a><p>{session.session} · {session.minutes} {t('minutes total','دقائق إجمالاً')}</p><small>{t('Individual question counts and separate objective timing are not verified; this combined session is not simulated.','لم تتحقق أعداد الأسئلة والوقت المنفصل للأسئلة الموضوعية؛ هذه الجلسة المشتركة غير محاكاة.')}</small>{session.other_components.map(p=><div key={p.label}>{p.label} · {p.minutes==null?t('Not specified','غير محدد'):p.minutes+' min'}</div>)}</>}</details>
     <ReadNotice state={outcome} t={t} retry={()=>setRev(v=>v+1)}/>
-    {outcome.data&&<div className="readiness-registration"><strong>{outcome.data.title}</strong><p>{outcome.data.actual_questions} {t('questions','أسئلة')} · {outcome.data.actual_minutes} {t('minutes','دقائق')}</p><Checks checks={outcome.data.checks} t={t}/><small>{t('Known fields only; not official equivalence.','الحقول المعروفة فقط؛ ليست معادلة رسمية.')}</small></div>}
+    {outcome.data&&<div className="readiness-registration"><strong>{outcome.data.title}</strong><p>{outcome.data.actual_questions} {t('questions','أسئلة')} · {outcome.data.actual_minutes} {t('minutes','دقائق')}</p><Checks checks={outcome.data.checks} t={t}/>{outcome.data.sections?.map(section=><div key={section.question__subject_id}>{section.question__subject__name} · {section.questions} {t('questions','أسئلة')}</div>)}<small>{t('Known fields only; not official equivalence.','الحقول المعروفة فقط؛ ليست معادلة رسمية.')}</small></div>}
   </section>
 }
 function ProgrammePanel({staff,t,available}) {

@@ -12,7 +12,8 @@ from .services import eligible_profiles, released_results
 from .source_directory import SOURCES
 from .reference_templates import study_templates
 from .coverage import coverage_entries
-from .format_reference import format_references, check_format, check_utme_programme
+from .paper_specifications import specifications, spec_data, create_specification
+from .format_reference import format_references, check_format, check_utme_programme, session_references, NECO
 from .views import StaffView, StudentView, Activation
 from .advanced_services import (syllabuses, visible_syllabuses, create_syllabus, activate_syllabus,
     syllabus_data, evidence_for_entries, programmes, mock_profiles, eligible_programmes, create_programme, activate_programme)
@@ -32,12 +33,20 @@ class SyllabusInput(serializers.Serializer):
     source_reference = serializers.CharField(max_length=300)
     target_percentage = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal("0"), max_value=Decimal("100"))
     minimum_questions = serializers.IntegerField(min_value=1, max_value=100, default=5)
-    entries = OutlineEntry(many=True, min_length=1, max_length=200)
+    entries = OutlineEntry(many=True, min_length=1, max_length=500)
+    outline_scope = serializers.ChoiceField(choices=("local","reviewed_complete"),default="local")
+    expected_entries = serializers.IntegerField(min_value=1,max_value=500,required=False,allow_null=True)
     confirmed_source = serializers.BooleanField()
 
     def validate(self, data):
         if not data.pop("confirmed_source"):
             raise serializers.ValidationError("Confirm the source edition and authorization of the local mapping.")
+        expected = data.get("expected_entries")
+        if data["outline_scope"] == "reviewed_complete":
+            if expected != len(data["entries"]):
+                raise serializers.ValidationError({"expected_entries":"Enter the exact outline count independently checked against the authorized edition."})
+        elif expected is not None:
+            raise serializers.ValidationError({"expected_entries":"Only a staff-reviewed complete outline can declare a verified total."})
         return data
 
 
@@ -189,7 +198,7 @@ class StaffCoverage(StaffView):
     def get(self, request, version_id):
         institution = self.institution(request)
         version = get_object_or_404(syllabuses(institution),pk=version_id)
-        # At most 200 entries per edition; aggregate all for the exact denominators.
+        # At most 500 entries per edition; aggregate all for the exact denominators.
         rows = coverage_entries(institution,version,list(version.entries.all()))
         summary = {"entries":len(rows),"mapped":sum(r["mapped"] for r in rows),
                    "with_approved_bank":sum(r["approved_questions"]>0 for r in rows),
@@ -203,7 +212,7 @@ class StaffCoverage(StaffView):
 class StaffFormats(StaffView):
     def get(self, request):
         self.institution(request)
-        return Response({"formats":format_references(),"utme":{"questions":180,"minutes":120,"sections":4,"english_questions":60,"other_questions":40}})
+        return Response({"formats":format_references(),"sessions":session_references(NECO),"utme":{"questions":180,"minutes":120,"sections":4,"english_questions":60,"other_questions":40}})
 
 
 class FormatInput(serializers.Serializer):
@@ -224,3 +233,34 @@ class StaffProgrammeFormat(StaffView):
         institution = self.institution(request)
         programme = get_object_or_404(programmes(institution),pk=programme_id,board="jamb")
         return Response(check_utme_programme(institution,programme))
+
+
+class PaperSpecificationInput(serializers.Serializer):
+    board = serializers.ChoiceField(choices=PreparationAssessment.Board.choices)
+    subject = serializers.IntegerField(min_value=1)
+    edition = serializers.CharField(max_length=100)
+    paper_name = serializers.CharField(max_length=100)
+    source_url = serializers.URLField(max_length=500)
+    source_reference = serializers.CharField(max_length=300)
+    questions = serializers.IntegerField(min_value=1,max_value=1000)
+    minutes = serializers.IntegerField(min_value=1,max_value=1440)
+    options = serializers.IntegerField(min_value=2,max_value=20,required=False,allow_null=True)
+    confirmed_source = serializers.BooleanField()
+
+    def validate(self, data):
+        if not data.pop("confirmed_source"):
+            raise serializers.ValidationError("Confirm the authoritative source and applicable paper edition.")
+        return data
+
+
+class StaffPaperSpecifications(StaffView):
+    def get(self, request):
+        institution=self.institution(request)
+        return self.paginate(specifications(institution),request,lambda page:[spec_data(row) for row in page])
+
+    def post(self, request):
+        institution=self.institution(request)
+        parser=PaperSpecificationInput(data=request.data)
+        parser.is_valid(raise_exception=True)
+        row=create_specification(institution,request.user,parser.validated_data)
+        return Response(spec_data(row),status=201)

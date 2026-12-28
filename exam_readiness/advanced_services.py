@@ -43,6 +43,8 @@ def create_syllabus(institution, actor, data):
     institution = lock_institution(institution, actor)
     data = dict(data)
     rows = data.pop("entries")
+    if data.get("outline_scope") == "reviewed_complete" and data.get("expected_entries") != len(rows):
+        raise ValidationError("The reviewed outline count must match every imported entry.")
     validate_official_reference(data["board"], data["source_url"])
     subject = get_object_or_404(Subject, pk=data.pop("subject"), institution=institution)
     entry_codes = [r["code"].upper() for r in rows]
@@ -81,7 +83,8 @@ def activate_syllabus(institution, actor, version_id, active):
 def syllabus_data(version):
     return {"id": version.pk, "board": version.board, "subject": version.subject.name, "edition": version.edition,
             "source_url": version.source_url, "source_reference": version.source_reference, "active": version.is_active,
-            "target_percentage": version.target_percentage, "minimum_questions": version.minimum_questions}
+            "target_percentage": version.target_percentage, "minimum_questions": version.minimum_questions,
+            "outline_scope":version.outline_scope,"expected_entries":version.expected_entries}
 
 
 def evidence_for_entries(candidate, version, entries):

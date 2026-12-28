@@ -39,6 +39,8 @@ class SyllabusVersion(models.Model):
     source_reference = models.CharField(max_length=300)
     target_percentage = models.DecimalField(max_digits=5, decimal_places=2)
     minimum_questions = models.PositiveSmallIntegerField(default=5)
+    outline_scope = models.CharField(max_length=20, choices=(("local", "Local outline"), ("reviewed_complete", "Staff-reviewed complete outline")), default="local")
+    expected_entries = models.PositiveSmallIntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -51,6 +53,7 @@ class SyllabusVersion(models.Model):
             models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco")), name="readiness_syllabus_board"),
             models.CheckConstraint(condition=models.Q(target_percentage__gte=0, target_percentage__lte=100), name="readiness_syllabus_target"),
             models.CheckConstraint(condition=models.Q(minimum_questions__gte=1, minimum_questions__lte=100), name="readiness_min_evidence"),
+            models.CheckConstraint(condition=(models.Q(outline_scope="local", expected_entries__isnull=True) | models.Q(outline_scope="reviewed_complete", expected_entries__isnull=False, expected_entries__gte=1, expected_entries__lte=500)), name="readiness_outline_scope"),
         ]
 
 
@@ -95,4 +98,30 @@ class MockPaper(models.Model):
             models.UniqueConstraint(fields=("programme", "profile"), name="readiness_unique_mock_paper"),
             models.UniqueConstraint(fields=("programme", "position"), name="readiness_unique_paper_position"),
             models.CheckConstraint(condition=models.Q(position__gte=1, position__lte=12), name="readiness_paper_position_range"),
+        ]
+
+
+
+class ObjectivePaperSpecification(models.Model):
+    """Immutable institution-reviewed reference, not a board certification."""
+    institution = models.ForeignKey("institutions.Institution", on_delete=models.PROTECT)
+    subject = models.ForeignKey("subjects.Subject", on_delete=models.PROTECT)
+    board = models.CharField(max_length=8, choices=PreparationAssessment.Board.choices)
+    edition = models.CharField(max_length=100)
+    paper_name = models.CharField(max_length=100)
+    source_url = models.URLField(max_length=500)
+    source_reference = models.CharField(max_length=300)
+    questions = models.PositiveSmallIntegerField()
+    minutes = models.PositiveSmallIntegerField()
+    options = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at","-pk")
+        constraints = [
+            models.UniqueConstraint(fields=("institution","subject","board","edition","paper_name"),name="readiness_unique_paper_spec"),
+            models.CheckConstraint(condition=models.Q(board__in=("jamb","waec","neco")),name="readiness_spec_board"),
+            models.CheckConstraint(condition=models.Q(questions__gte=1,questions__lte=1000,minutes__gte=1,minutes__lte=1440),name="readiness_spec_bounds"),
+            models.CheckConstraint(condition=models.Q(options__isnull=True)|models.Q(options__gte=2,options__lte=20),name="readiness_spec_options"),
         ]

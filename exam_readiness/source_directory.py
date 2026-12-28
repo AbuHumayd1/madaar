@@ -16,6 +16,9 @@ SOURCES = {
         {"label": "Physics", "url": "https://ibass.jamb.gov.ng/static/media/Physics%20edited.65b8f641c277efa3d4c8.pdf", "kind": "subject_reference"},
         {"label": "Economics", "url": "https://ibass.jamb.gov.ng/static/media/Economics.56553ef311a8b02d297f.pdf", "kind": "subject_reference"},
         {"label": "Government", "url": "https://ibass.jamb.gov.ng/static/media/Government%20edited.be398a8c7318249b100b.pdf", "kind": "subject_reference"},
+        {"label":"Islamic Religious Studies","url":"https://ibass.jamb.gov.ng/static/media/Islamic.973a07ea012af6554ed3.pdf","kind":"subject_reference"},
+        {"label":"Geography","url":"https://ibass.jamb.gov.ng/static/media/Geography%20syllabus.8ef3afc8ec815f524e93.pdf","kind":"subject_reference"},
+        {"label":"Agriculture","url":"https://ibass.jamb.gov.ng/static/media/AgricPdf.9465f3cd595e9542868a.pdf","kind":"subject_reference"},
         {"label": "Biology (confirm applicable edition)", "url": "https://ibass.jamb.gov.ng/assets/uploads/Biology.pdf", "kind": "subject_reference"},
     ],
     "waec": [
@@ -24,7 +27,7 @@ SOURCES = {
         {"label": "Selected language and literature texts (2026–2030)", "url": "https://waecnigeria.org/article/list-selected-texts-wassce-arabic-edo-efik-hausa-ibibio-igbo-literature-english-and-0", "kind": "subject_reference"},
     ],
     "neco": [
-        {"label": "NECO examinations and syllabus guidance", "url": "https://neco.gov.ng/exams", "kind": "guidance"},
+        {"label": "NECO SSCE Internal syllabus access", "url": "https://neco.gov.ng/exams/ssce-internal", "kind": "guidance"},
         {"label": "2027 SSCE Internal registration guidelines", "url": "https://neco.gov.ng/2027%20SSCE%20INTERNAL%20REGISTRATION%20GUIDELINES.pdf", "kind": "guidance"},
     ],
 }

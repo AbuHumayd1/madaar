@@ -204,3 +204,65 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertEqual((report["results"][0]["observations"],report["results"][0]["learners"]),(2,1))
         withhold_result(second.pk,actor=self.admin)
         self.assertEqual(self.get(path).data["results"][0]["observations"],1)
+
+    def test_reviewed_outline_requires_independently_confirmed_exact_count(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="Algebra")
+        self.assertEqual(self.syllabus(topic,outline_scope="reviewed_complete",expected_entries=3).status_code,400)
+        self.assertEqual(self.syllabus(topic,outline_scope="reviewed_complete").status_code,400)
+        self.assertEqual(self.syllabus(topic,outline_scope="local",expected_entries=2).status_code,400)
+        response=self.syllabus(topic,outline_scope="reviewed_complete",expected_entries=2)
+        self.assertEqual(response.status_code,201,response.data)
+        self.assertEqual(response.data["outline_scope"],"reviewed_complete")
+        self.assertEqual(response.data["expected_entries"],2)
+        rows=self.get("syllabus/").data["results"]
+        self.assertEqual(rows[0]["entry_count"],2)
+        response=self.syllabus(topic,edition="Large edition",outline_scope="reviewed_complete",
+            expected_entries=251,entries=[{"code":f"T{i:03}","label":f"Local topic {i}"} for i in range(251)])
+        self.assertEqual(response.status_code,201,response.data)
+        report=self.get(f"syllabus/{response.data['id']}/coverage/").data
+        self.assertEqual(report["summary"]["entries"],251)
+        self.assertEqual(report["count"],251)
+        self.assertEqual(len(report["results"]),25)
+
+    def test_edition_specific_timetable_references_and_shared_timer_gate(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="Algebra")
+        profile,_,_=self.mock("Local paper",topic)
+        data=self.get("formats/").data
+        formats={row["id"]:row for row in data["formats"]}
+        self.assertEqual(formats["waec-physics"]["minutes"],75)
+        self.assertEqual(formats["waec-physics"]["other_components"][1]["minutes"],165)
+        self.assertEqual(formats["neco-further-maths"]["minutes"],120)
+        self.assertIsNone(formats["waec-biology"]["questions"])
+        self.assertNotIn("neco-physics",formats)
+        sessions={row["id"]:row for row in data["sessions"]}
+        self.assertEqual(sessions["neco-session-physics"]["minutes"],180)
+        self.assertIsNone(sessions["neco-session-physics"]["objective_minutes"])
+        response=self.get(f"formats/check/?profile={profile}&format=jamb-sitting")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertFalse(response.data["checks"]["combined_exam"])
+        self.assertFalse(response.data["single_timer"])
+        self.assertFalse(response.data["known_fields_match"])
+        self.assertEqual(response.data["actual_questions"],1)
+        self.assertFalse(response.data["official_equivalence"])
+
+    def test_staff_reviewed_paper_specification_is_scoped_immutable_and_checks_exact_values(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="Algebra")
+        profile,_,_=self.mock("Paper",topic,board="waec")
+        path="formats/local/"
+        data={"board":"waec","subject":self.subject.pk,"edition":"Test authorized edition","paper_name":"Objective",
+            "source_url":"https://waecnigeria.org/node/30","source_reference":"Test paper page 1","questions":1,
+            "minutes":20,"options":3,"confirmed_source":True}
+        self.assertEqual(self.post(path,{**data,"confirmed_source":False}).status_code,400)
+        self.assertEqual(self.post(path,{**data,"subject":self.other_subject.pk}).status_code,404)
+        self.assertEqual(self.post(path,{**data,"source_url":"https://example.test/"}).status_code,400)
+        response=self.post(path,data)
+        self.assertEqual(response.status_code,201,response.data)
+        self.assertTrue(response.data["staff_reviewed"])
+        self.assertEqual(self.post(path,data).status_code,400)
+        spec=response.data["id"]
+        check=self.get(f"formats/check/?profile={profile}&format={spec}")
+        self.assertEqual(check.status_code,200,check.data)
+        self.assertTrue(check.data["known_fields_match"])
+        self.assertFalse(check.data["official_equivalence"])
+        self.client.force_authenticate(self.student)
+        self.assertIn(self.get(path).status_code,(403,404))

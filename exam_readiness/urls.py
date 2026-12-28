@@ -4,6 +4,7 @@ from . import views, advanced_views as advanced
 urlpatterns = [
     path("syllabus/<int:version_id>/coverage/", advanced.StaffCoverage.as_view()),
     path("formats/", advanced.StaffFormats.as_view()),
+    path("formats/local/", advanced.StaffPaperSpecifications.as_view()),
     path("formats/check/", advanced.StaffFormatCheck.as_view()),
     path("programmes/<int:programme_id>/format/", advanced.StaffProgrammeFormat.as_view()),
     path("syllabus/options/", advanced.SyllabusOptions.as_view()),
