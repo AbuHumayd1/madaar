@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Button from '../../components/common/Button.jsx'
 import Modal from '../../components/common/Modal.jsx'
+import ExamQuestionUpload from './ExamQuestionUpload.jsx'
 import QuestionMedia from '../../components/common/QuestionMedia.jsx'
 import { examRequest, examError } from '../../services/assessments.js'
 import { resultAvailabilityLabel } from '../../services/resultAvailability.js'
@@ -17,7 +18,7 @@ export function SelectableItems({ rows, selected, onSelect, t, kind }) {
   return <div className="exam-selectable">{rows.map(row => <label key={row.id} className="exam-selectable-item"><input type="checkbox" disabled={row.attached || row.assigned} checked={selected.includes(row.id)} onChange={() => onSelect(row.id)} /><span><bdi>{kind === 'questions' ? row.text : `${row.candidate_id} — ${row.name}`}</bdi><small>{kind === 'questions' ? <>{t(row.question_type)} &middot; {row.marks || '1.00'} {t('marks')}{row.subject_name && <> · <bdi>{row.subject_name}</bdi></>}{row.topic_name && <> · <bdi>{row.topic_name}</bdi></>}</> : row.email && <bdi>{row.email}</bdi>}</small>{(row.attached || row.assigned) && <small>{t(kind === 'questions' ? 'Already attached' : 'Already assigned')}</small>}</span></label>)}</div>
 }
 
-export function AddItems({ institutionId, exam, kind, t, direction, onAdded, onClose }) {
+export function AddItems({ institutionId, exam, kind, t, direction, onAdded, onClose, onUpload }) {
   const alive = useSetupScope()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
@@ -45,10 +46,11 @@ export function AddItems({ institutionId, exam, kind, t, direction, onAdded, onC
   return <Modal open title={t(questions ? 'Add Questions' : 'Add Candidates')} closeLabel={t('Close dialog')} onClose={onClose} canClose={!busy} dir={direction}>
     <form className="exam-actions" onSubmit={event => { event.preventDefault(); if (busy) return; setQuery(search.trim()); setPage(1); setAllSelection(null); setSelected([]) }}><label>{t(questions ? 'Search questions' : 'Search by Candidate ID or name')}<input className="form-control" maxLength={200} disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label><Button type="submit" disabled={busy}>{t('Search')}</Button></form>
     {questions && exam.is_combined && <label>{t('Subject')}<select className="form-control" value={subjectFilter} disabled={busy} onChange={e=>{setSubjectFilter(e.target.value);setPage(1);setSelected([]);setAllSelection(null)}}><option value="">{t('All subjects')}</option>{subjectOptions.map(s=><option key={s.id} value={s.id}>{s.id===exam.subject?t('This exam’s uploads'):s.name}</option>)}</select></label>}
+    {questions && onUpload && <Button variant="outline" disabled={busy} onClick={onUpload}>{t('Upload Word questions')}</Button>}
     {!questions && <p>{t('Active candidates only')}</p>}
     <ReadState state={state} t={t}>{state.data && <>
       <div className="exam-actions"><Button variant="outline" disabled={busy || state.loading || !Number.isInteger(state.data.available_count) || state.data.available_count < 1 || state.data.available_count > 1000} onClick={() => { setSelected([]); setAllSelection({ query, subject:subjectFilter, count: state.data.available_count }) }}>{t('Select all')}</Button><Button variant="outline" disabled={busy || !selectionCount} onClick={() => { setSelected([]); setAllSelection(null) }}>{t('Clear selection')}</Button></div>
-      {!state.data.count ? <div><p>{t(query ? 'No matching items found. Clear the search to see all available items.' : questions ? (exam.is_combined ? 'No approved questions are available.' : 'No approved questions are available for this subject.') : 'No candidates found.')}</p>{questions && <><p>{t('Questions must be approved before they can be added to an exam.')}</p><Link className="work-action-link" to="/app/questions">{t('Go to Question Bank')}</Link></>}</div> : <><fieldset disabled={busy || Boolean(allSelection)}><SelectableItems rows={state.data.results} selected={allSelection ? state.data.results.filter(row => !row.attached && !row.assigned).map(row => row.id) : selected} onSelect={id => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id])} kind={kind} t={t} /></fieldset><ExamPagination page={page} count={state.data.count} onChange={value => { if (!busy) setPage(value) }} t={t} /></>}
+      {!state.data.count ? <div><p>{t(query ? 'No matching items found. Clear the search to see all available items.' : questions ? (exam.is_combined ? 'No approved questions are available.' : 'No approved questions are available for this subject.') : 'No candidates found.')}</p>{questions && <><p>{t('Questions must be approved before they can be added to an exam.')}</p>{!onUpload && <Link className="work-action-link" to="/app/questions">{t('Go to Question Bank')}</Link>}</>}</div> : <><fieldset disabled={busy || Boolean(allSelection)}><SelectableItems rows={state.data.results} selected={allSelection ? state.data.results.filter(row => !row.attached && !row.assigned).map(row => row.id) : selected} onSelect={id => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id])} kind={kind} t={t} /></fieldset><ExamPagination page={page} count={state.data.count} onChange={value => { if (!busy) setPage(value) }} t={t} /></>}
     </>}</ReadState>
     <p role="status">{selectionCount} {t(questions ? 'questions selected' : 'candidates selected')}{allSelection && <> · {t(questions ? 'All matching available questions across all pages are selected. Clear selection to choose individual questions.' : 'All matching available candidates across all pages are selected. Clear selection to choose individual candidates.')}</>}</p>
     {error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions">{allSelection ? <Button disabled={!selectionCount || busy} loading={busy} onClick={add}>{t(questions ? 'Add' : 'Assign')} {selectionCount} {t(questions ? 'questions' : 'candidates')}</Button> : <Button disabled={!selectionCount || busy} loading={busy} onClick={add}>{t(questions ? 'Add selected questions' : 'Assign selected candidates')} ({selectionCount})</Button>}<Button variant="outline" disabled={busy} onClick={onClose}>{t('Cancel')}</Button></div>
@@ -96,9 +98,10 @@ export function QuestionsSetup({ institutionId, exam, editable, t, direction, on
     } catch (failure) { if (alive.current) setError(examError(failure)) }
     finally { pending.current = false; if (alive.current) setBusy(false) }
   }
+  const [uploadOpen, setUploadOpen] = useState(false)
   const blocked = busy || Boolean(confirmation)
   return <section className="exam-panel"><h2>{t('Questions')}</h2><p>{exam.question_count} {t('questions')} &middot; {exam.total_marks} {t('marks')}</p>
-    {editable && <div className="exam-prepare-actions"><Button disabled={blocked} onClick={() => setOpen(true)}>{t('Add Questions')}</Button><Button as={Link} variant="outline" to={`/app/questions?exam=${exam.id}&subject=${exam.subject}&upload=word`}>{t('Upload Word questions')}</Button>{exam.question_count > 0 && !blocked && <Button as={Link} variant="outline" to="?section=candidates">{t('Continue to candidates')}</Button>}</div>}
+    {editable && <div className="exam-prepare-actions"><Button disabled={blocked} onClick={() => setOpen(true)}>{t('Add Questions')}</Button><Button variant="outline" disabled={blocked} onClick={() => setUploadOpen(true)}>{t('Upload Word questions')}</Button>{exam.question_count > 0 && !blocked && <Button as={Link} variant="outline" to="?section=candidates">{t('Continue to candidates')}</Button>}</div>}
     {exam.question_count > 0 && <form className="exam-actions" onSubmit={event => { event.preventDefault(); if (blocked) return; setQuery(search.trim()); setPage(1); clear(); setError('') }}><label>{t('Search attached questions')}<input className="form-control" maxLength={200} disabled={blocked} value={search} onChange={event => setSearch(event.target.value)} /></label><Button type="submit" disabled={blocked}>{t('Search')}</Button></form>}
     {error && !confirmation && <p role="alert" className="exam-error">{t(error)}</p>}
     <ReadState state={state} t={t}>{state.data && <>
@@ -108,7 +111,8 @@ export function QuestionsSetup({ institutionId, exam, editable, t, direction, on
       {state.data.results.map(row => <AttachedQuestionEditor key={`${row.id}:${revision}`} row={row} editable={editable} busy={blocked} t={t} selected={Boolean(allSelection) || selected.includes(row.id)} selectionDisabled={Boolean(allSelection)} onSelect={id => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id])} onSave={(id, body) => mutate(id, 'PATCH', body)} onRemove={id => mutate(id, 'DELETE')} />)}
       {state.data.count > 0 && <ExamPagination page={page} count={state.data.count} onChange={value => { if (!blocked) setPage(value) }} t={t} />}
     </>}</ReadState>
-    {open && <AddItems institutionId={institutionId} exam={exam} kind="questions" t={t} direction={direction} onAdded={refresh} onClose={() => setOpen(false)} />}
+    {open && <AddItems institutionId={institutionId} exam={exam} kind="questions" t={t} direction={direction} onAdded={refresh} onClose={() => setOpen(false)} onUpload={() => {setOpen(false);setUploadOpen(true)}} />}
+    {uploadOpen && editable && <ExamQuestionUpload key={`${institutionId}:${exam.id}:${exam.subject}`} institutionId={institutionId} exam={exam} onClose={() => setUploadOpen(false)} onAttached={refresh} />}
     {confirmation && <Modal open title={t('Remove selected questions')} closeLabel={t('Close dialog')} canClose={!busy} dir={direction} onClose={() => { if (!busy) setConfirmation(null) }}>
       <p><strong><bdi>{exam.title}</bdi></strong></p><p>{confirmation.count} {t('questions selected')}</p>
       <p>{t('Remove these questions from this exam only? They will remain in the Question Bank.')}</p>

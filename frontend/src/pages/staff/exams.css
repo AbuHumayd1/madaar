@@ -116,3 +116,10 @@
 .exam-create-page .ui-modal { background: var(--surface); color: var(--text); }
 .exam-create-page .ui-modal__header { border-block-end-color: transparent; }
 .exam-create-page .ui-modal__header .icon-button { color: var(--text); }
+
+/* Keep both the bank picker and inline import legible in the workspace theme. */
+.exam-page .ui-modal { background:var(--surface); color:var(--text); }
+.exam-page .ui-modal :is(.ui-modal__title,.icon-button) { color:var(--text); }
+.exam-page .exam-question-upload { width:min(100% - 2rem, 52rem); }
+.exam-question-upload .question-bank :is(.import-upload,.import-summary div,.import-equation,.answer-key-panel) { background:var(--surface); color:var(--text); border-color:var(--border); }
+.exam-question-upload .question-bank :is(.import-readiness--ready,.import-readiness--error,.import-readiness--needs_review) { color:#172420; }

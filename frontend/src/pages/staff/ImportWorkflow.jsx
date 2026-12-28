@@ -54,17 +54,17 @@ export function ImportModeChoice({t,busy,mode,onChange}) {
   </fieldset>
 }
 
-export function WordImportFields({subjects,t,busy,mode,onModeChange,preferredSubject}) {
-  return <><label>{t('Subject')}<select name="subject" required disabled={busy || subjects.length === 0} defaultValue={subjects.some(s=>String(s.id)===String(preferredSubject))?String(preferredSubject):""}><option value="">{t('Select a subject')}</option>{subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}{subject.code && !/^(EXAM|SUB)-[a-f0-9]{32}$/i.test(subject.code) ? ` (${subject.code})` : ''}</option>)}</select></label>
+export function WordImportFields({subjects,t,busy,mode,onModeChange,preferredSubject,fixedSubject=false}) {
+  return <>{fixedSubject ? <><p>{t('Subject')}: <bdi>{subjects.find(s=>String(s.id)===String(preferredSubject))?.name}</bdi></p><input type="hidden" name="subject" value={preferredSubject}/></> : <label>{t('Subject')}<select name="subject" required disabled={busy || subjects.length === 0} defaultValue={subjects.some(s=>String(s.id)===String(preferredSubject))?String(preferredSubject):""}><option value="">{t('Select a subject')}</option>{subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}{subject.code && !/^(EXAM|SUB)-[a-f0-9]{32}$/i.test(subject.code) ? ` (${subject.code})` : ''}</option>)}</select></label>}
     <ImportModeChoice t={t} busy={busy} mode={mode} onChange={onModeChange}/>
     <label>{t('Questions document')}<input required name="file" type="file" accept=".docx" disabled={busy}/></label>
     {mode === 'separate_key' && <label>{t('Answer Key')}<input required name="answer_key_file" type="file" accept=".docx,.xlsx,.csv" disabled={busy}/><small>{t('Use a DOCX, XLSX or CSV answer key up to 2 MB.')}</small></label>}
     <button disabled={busy || subjects.length === 0}>{t(busy ? 'Processing…' : 'Process Questions')}</button></>
 }
 
-export function WordImportForm({subjects,t,busy,onSubmit,onCancel,preferredSubject}) {
-  const [mode,setMode] = useState('')
-  return <form className="import-upload" onSubmit={onSubmit}><h2>{t('Import Questions from Word')}</h2><WordImportFields key={subjects.length+':'+preferredSubject} preferredSubject={preferredSubject} subjects={subjects} t={t} busy={busy} mode={mode} onModeChange={setMode}/><button type="button" disabled={busy} onClick={onCancel}>{t('Cancel')}</button></form>
+export function WordImportForm({subjects,t,busy,onSubmit,onCancel,preferredSubject,fixedSubject=false,initialMode=''}) {
+  const [mode,setMode] = useState(initialMode)
+  return <form className="import-upload" onSubmit={onSubmit}><h2>{t('Import Questions from Word')}</h2><WordImportFields key={subjects.length+':'+preferredSubject} preferredSubject={preferredSubject} fixedSubject={fixedSubject} subjects={subjects} t={t} busy={busy} mode={mode} onModeChange={setMode}/><button type="button" disabled={busy} onClick={onCancel}>{t('Cancel')}</button></form>
 }
 
 export function ImportWorkflowHeading({preview,t}) {
