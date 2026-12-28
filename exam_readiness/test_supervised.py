@@ -83,3 +83,68 @@ class SupervisedPaperTests(ResultFixtureMixin, APITestCase):
             response=self.client.post(self.base+f"supervised/marks/{row}/"+suffix,body,format="json",
                                       HTTP_X_INSTITUTION_ID=str(self.other_school.pk))
             self.assertEqual(response.status_code,404)
+
+    def test_remote_essay_timing_draft_privacy_and_final_review(self):
+        from .models import SupervisedSubmission
+        paper=self.create(kind="written",remote=True,prompt="Write an original paragraph.").data["id"]
+        mark=self.get(f"supervised/{paper}/marks/").data["results"][0]["id"]
+        staff_path=f"supervised/marks/{mark}/"
+        self.assertEqual(self.post(staff_path,{"score":"4"}).status_code,400)
+        self.client.force_authenticate(self.student)
+        self.assertNotIn("prompt",self.get(f"my/remote/{mark}/").data)
+        path=f"my/remote/{mark}/"
+        first=self.post(path+"start/",{}).data
+        self.assertEqual(first["prompt"],"Write an original paragraph.")
+        self.assertEqual(self.post(path+"start/",{}).data["expires_at"],first["expires_at"])
+        self.assertEqual(self.post(path+"save/",{"essay":"draft","finalize":False}).status_code,200)
+        self.assertEqual(self.get(path).data["essay"],"draft")
+        self.client.force_authenticate(self.examiner)
+        self.assertTrue(self.get(staff_path+"evidence/").data["pending"])
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.post(path+"save/",{"essay":"final response","finalize":True}).data["status"],"submitted")
+        self.assertEqual(self.post(path+"save/",{"essay":"overwrite","finalize":True}).data["essay"],"final response")
+        self.client.force_authenticate(self.examiner)
+        self.assertEqual(self.get(staff_path+"evidence/").data["essay"],"final response")
+        self.assertEqual(self.post(staff_path,{"score":"12.50"}).status_code,200)
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.post(staff_path+"publication/",{"release":True}).status_code,200)
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.get("my/supervised/").data["results"][0]["score"],"12.50")
+        self.assertEqual(SupervisedSubmission.objects.filter(mark_id=mark).count(),1)
+
+    def test_expired_draft_is_frozen_and_recording_is_private_and_bounded(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import SupervisedSubmission
+        paper=self.create(kind="oral",remote=True,prompt="Recite one passage.").data["id"]
+        mark=self.get(f"supervised/{paper}/marks/").data["results"][0]["id"]
+        self.client.force_authenticate(self.student)
+        path=f"my/remote/{mark}/"
+        self.post(path+"start/",{})
+        def upload(payload,mime):
+            return self.client.post(self.base+path+"save/",{"finalize":"true","recording":SimpleUploadedFile("recording.webm",payload,content_type=mime)},
+                                    format="multipart",HTTP_X_INSTITUTION_ID=str(self.school.pk))
+        self.assertEqual(upload(b"<html>","audio/webm").status_code,400)
+        self.assertEqual(upload(b"\x1a\x45\xdf\xa3"+b"x"*(5*1024*1024),"audio/webm").status_code,400)
+        evidence=b"\x1a\x45\xdf\xa3"+b"fixture container"
+        self.assertEqual(upload(evidence,"audio/webm").status_code,200)
+        self.assertEqual(SupervisedSubmission.objects.get(mark_id=mark).recording_size,len(evidence))
+        staff_path=f"supervised/marks/{mark}/"
+        self.assertIn(self.get(staff_path+"recording/").status_code,(403,404))
+        self.client.force_authenticate(self.examiner)
+        response=self.get(staff_path+"recording/")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response["Cache-Control"],"private, no-store")
+        self.assertEqual(b"".join(response.streaming_content),evidence)
+
+        self.client.force_authenticate(self.admin)
+        essay=self.create(kind="written",remote=True,prompt="Answer.").data["id"]
+        mark=self.get(f"supervised/{essay}/marks/").data["results"][0]["id"]
+        path=f"my/remote/{mark}/"
+        self.client.force_authenticate(self.student)
+        self.post(path+"start/",{})
+        self.post(path+"save/",{"essay":"saved draft","finalize":False})
+        now=timezone.now()
+        SupervisedSubmission.objects.filter(mark_id=mark).update(started_at=now-timedelta(minutes=20),expires_at=now-timedelta(minutes=10))
+        self.assertEqual(self.post(path+"save/",{"essay":"late alteration","finalize":True}).data["essay"],"saved draft")
+        self.client.force_authenticate(self.examiner)
+        self.assertEqual(self.post(f"supervised/marks/{mark}/",{"score":"7"}).status_code,200)

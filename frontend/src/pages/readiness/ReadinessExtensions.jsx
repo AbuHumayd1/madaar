@@ -69,8 +69,9 @@ function SyllabusBuilder({t,close,refresh}) {
   const {busy,error,save}=useSave(refresh)
   const historical=options?.nbais_historical
   const sources=[...(options?.sources?.[board]||[]),...(board==='nbais'&&historical?[{url:historical.source_url,label:t('2024 provisional timetable','جدول ٢٠٢٤ المؤقت')}]:[])]
-  const templates=(options?.templates||[]).filter(item=>item.board===board)
-  const provisional=board==='nbais'&&url.toLowerCase().includes('/june-july-2024-examination-table')
+  const copies=options?.waec_provisional||[]
+  const templates=[...(options?.templates||[]),...copies].filter(item=>item.board===board)
+  const provisional=board==='nbais'&&url.toLowerCase().includes('/june-july-2024-examination-table')||board==='waec'&&copies.some(row=>row.url===url)
   function useHistorical(name){
     setHistoricalGroup(name)
     const group=historical?.groups.find(row=>row.subject===name)
@@ -89,7 +90,7 @@ function SyllabusBuilder({t,close,refresh}) {
     const template=templates.find(item=>item.id===templateId)
     if(!template)return
     if(entries.some(e=>e.label||e.code||e.local_topic)&&!window.confirm(t('Replace the unsaved outline with this topic map?','استبدال المسودة بخريطة الموضوعات؟')))return
-    setUrl(template.url);setReference(template.revision+' · '+template.subject+' · local topic index; PDF page codes');setEdition(template.subject+' · IBASS index 2026-12-28');setConfirmed(false)
+    setUrl(template.url);setReference(template.revision+' · '+template.subject+(template.scope==='provisional_starter'?' · provisional starter only':' · local topic index; PDF page codes'));setEdition(template.subject+(template.scope==='provisional_starter'?' · provisional public copy':' · IBASS index 2026-12-28'));setConfirmed(false)
     setEntries(template.entries.map(e=>({...e,id:sequence.current++,local_topic:''})));setOutlinePage(1);resetReview()
   }
   function patch(id,key,value){setConfirmed(false);if(key!=='local_topic')resetReview();setEntries(items=>items.map(item=>item.id===id?{...item,[key]:value}:item))}
@@ -104,7 +105,7 @@ function SyllabusBuilder({t,close,refresh}) {
       <label>{t('Minimum valid question observations','أقل عدد من الأسئلة الصالحة')}<input className="form-control" required type="number" min="1" max="100" value={minimum} onChange={e=>setMinimum(e.target.value)} disabled={busy}/></label>
     </div>
     {templates.length>0&&<div className="readiness-actions"><label>{t('Source topic map','خريطة موضوعات المصدر')}<select className="form-control" value={templateId} onChange={e=>setTemplateId(e.target.value)} disabled={busy}><option value="">{t('Choose a subject outline','اختر مخطط مادة')}</option>{templates.map(item=><option key={item.id} value={item.id}>{item.subject}</option>)}</select></label><Button variant="outline" disabled={busy||!templateId} onClick={applyTemplate}>{t('Use outline','استخدم المخطط')}</Button></div>}
-    {templates.length>0&&<small>{t('Topic labels refer to PDF pages (P01 = page 1). Confirm the applicable edition and map local topics before activation.','تشير رموز الموضوعات إلى صفحات الملف. تحقق من الإصدار واربط الموضوعات المحلية قبل التفعيل.')}</small>}
+    {templates.length>0&&<small>{board==='waec'?t('Public copies: provisional starter topics only. Confirm the edition before official use.','نسخ عامة: موضوعات أولية مؤقتة فقط. تحقق من الإصدار قبل الاستخدام الرسمي.'):t('Topic labels refer to PDF pages (P01 = page 1). Confirm the applicable edition and map local topics before activation.','تشير رموز الموضوعات إلى صفحات الملف. تحقق من الإصدار واربط الموضوعات المحلية قبل التفعيل.')}</small>}
     {board==='nbais'&&historical&&<div className="readiness-registration">
       <label>{t('Use 2024 provisional reference','استخدم مرجع ٢٠٢٤ المؤقت')}<select className="form-control" value={historicalGroup} disabled={busy} onChange={e=>useHistorical(e.target.value)}><option value="">{t('Choose historical subject','اختر المادة التاريخية')}</option>{historical.groups.map(row=><option key={row.subject} value={row.subject}>{t(row.subject,row.subject_ar)} · {row.papers.join(', ')}</option>)}</select></label>
       {provisional&&<><small>{t('Paper list only. Use your own institution topics until the current syllabus arrives.','قائمة أوراق فقط. استخدم موضوعات مؤسستك حتى وصول المنهج الحالي.')}</small><Button variant="outline" disabled={busy||!subject||!options?.topics?.length||options.topics.some(topic=>topic.name.length>160)} onClick={useLocalTopics}>{t('Use existing local topics','استخدم الموضوعات المحلية الموجودة')}</Button></>}
@@ -126,7 +127,7 @@ function SyllabusBuilder({t,close,refresh}) {
     <div className="readiness-actions"><Button variant="outline" disabled={busy||entries.length>=500} onClick={()=>{resetReview();setEntries(items=>[...items,{id:sequence.current++,code:'',label:'',local_topic:''}]);setOutlinePage(Math.ceil((entries.length+1)/25))}}>{t('Add outline item','إضافة موضوع')}</Button></div>
     <label className="readiness-confirm"><input type="checkbox" checked={reviewed&&!provisional} disabled={busy||provisional} onChange={e=>{setReviewed(e.target.checked);setExpected('');setConfirmed(false)}}/>{t('I checked every outline item against the complete authorized edition.','راجعت جميع العناصر مقابل الإصدار الكامل المصرح به.')}</label>
     {reviewed&&<label>{t('Topic count in the reviewed edition','عدد الموضوعات في الإصدار المراجع')}<input className="form-control" type="number" required min="1" max="500" value={expected} disabled={busy} onChange={e=>{setExpected(e.target.value);setConfirmed(false)}}/></label>}
-    <label className="readiness-confirm"><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/> {provisional?t('I checked the historical reference and have authorization for the local topics.','راجعت المرجع التاريخي ومصرح لي باستخدام الموضوعات المحلية.'):t('I checked the applicable source edition and have authorization for the local content.','تحققت من الإصدار المناسب ومصرح لي باستخدام المحتوى المحلي.')}</label>
+    <label className="readiness-confirm"><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/> {provisional?t('I checked the provisional reference and have authorization for the local topics.','راجعت المرجع التاريخي ومصرح لي باستخدام الموضوعات المحلية.'):t('I checked the applicable source edition and have authorization for the local content.','تحققت من الإصدار المناسب ومصرح لي باستخدام المحتوى المحلي.')}</label>
     {error&&<p role="alert">{error}</p>}
     <div className="readiness-actions"><Button type="submit" disabled={busy||!confirmed||!subject||(reviewed&&Number(expected)!==entries.length)||entries.some(e=>!e.code.trim()||!e.label.trim())}>{t('Save edition','حفظ الإصدار')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
   </form>
@@ -176,7 +177,7 @@ function SyllabusPanel({staff,t}) {
     {creating&&staff&&<SyllabusBuilder t={t} close={()=>setCreating(false)} refresh={refresh}/>}
     <ReadNotice state={state} t={t} retry={refresh}/>
     {mutation.error&&<p role="alert">{mutation.error}</p>}
-    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.board.toUpperCase()} · {row.subject}</strong><small>{row.edition} · {row.entry_count} {t('outline items','عناصر المنهج')} · {row.historical_reference?t('2024 provisional outline','مخطط ٢٠٢٤ المؤقت'):row.outline_scope==='reviewed_complete'?t('Staff-reviewed complete outline','مخطط كامل راجعه الموظف'):t('Local outline','مخطط محلي')}{staff?' · '+(row.active?t('Active','نشط'):t('Inactive','غير نشط')):''}</small></div><div className="readiness-actions"><Button variant="outline" onClick={()=>setSelected(row)}>{staff?t('View mapping','عرض الربط'):t('Review evidence','مراجعة الأدلة')}</Button>{staff&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('syllabus/'+row.id+'/activation/',{active:!row.active},()=>setSelected(null))}>{row.active?t('Retire','إيقاف'):t('Activate','تفعيل')}</Button>}</div></div>)}
+    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.board.toUpperCase()} · {row.subject}</strong><small>{row.edition} · {row.entry_count} {t('outline items','عناصر المنهج')} · {row.provisional_copy?t('Provisional public-copy outline','مخطط مؤقت من نسخة عامة'):row.historical_reference?t('2024 provisional outline','مخطط ٢٠٢٤ المؤقت'):row.outline_scope==='reviewed_complete'?t('Staff-reviewed complete outline','مخطط كامل راجعه الموظف'):t('Local outline','مخطط محلي')}{staff?' · '+(row.active?t('Active','نشط'):t('Inactive','غير نشط')):''}</small></div><div className="readiness-actions"><Button variant="outline" onClick={()=>setSelected(row)}>{staff?t('View mapping','عرض الربط'):t('Review evidence','مراجعة الأدلة')}</Button>{staff&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('syllabus/'+row.id+'/activation/',{active:!row.active},()=>setSelected(null))}>{row.active?t('Retire','إيقاف'):t('Activate','تفعيل')}</Button>}</div></div>)}
     <Page data={state.data} page={page} setPage={v=>{setPage(v);setSelected(null)}} t={t}/>
   </section>{selected&&<SyllabusDetail key={selected.id} row={selected} staff={staff} t={t} close={()=>setSelected(null)}/>}</>
 }
@@ -214,7 +215,7 @@ function SpecificationBuilder({t,close,refresh}){
   return <form className="readiness-registration" onSubmit={e=>{e.preventDefault();save('formats/local/',{...fields,subject:Number(fields.subject),questions:Number(fields.questions),minutes:Number(fields.minutes),options:fields.options?Number(fields.options):null},close)}}>
     <h3>{t('Reviewed objective paper','ورقة موضوعية مراجعة')}</h3>
     <Board value={fields.board} change={v=>update('board',v)} t={t} disabled={busy}/>
-    <label>{t('Institution subject','مادة المؤسسة')}<select required className="form-control" value={fields.subject} disabled={busy} onChange={e=>update('subject',e.target.value)}><option value="">{t('Select subject','اختر المادة')}</option>{subjects.data?.subjects.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <label>{t('Institution subject','مادة المؤسسة')}<select aria-label={t('Subject','المادة')} required className="form-control" value={fields.subject} disabled={busy} onChange={e=>update('subject',e.target.value)}><option value="">{t('Select subject','اختر المادة')}</option>{subjects.data?.subjects.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     {input('edition',t('Source edition','إصدار المصدر'),{required:true,maxLength:100})}
     {input('paper_name',t('Paper name or number','اسم أو رقم الورقة'),{required:true,maxLength:100})}
     {input('source_url',t('Official HTTPS URL','الرابط الرسمي'),{required:true,type:'url',maxLength:500})}
@@ -298,6 +299,7 @@ function OfficialSyllabusPanel({staff,t}) {
         <Button as="a" variant="outline" href={row.catalogue_url} target="_blank" rel="noopener noreferrer">{t('Open source catalogue','افتح دليل المصدر')}</Button>
       </section>}
     </div>)}
+    {board==='waec'&&state.data?.waec_provisional&&<details className="readiness-registration"><summary>{t('Public soft copies · provisional','نسخ إلكترونية عامة · مؤقتة')}</summary><p>{t('Third-party references, not certified current editions.','مراجع من جهات أخرى وليست إصدارات حالية معتمدة.')}</p>{state.data.waec_provisional.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.subject}</strong><small>{row.kind}</small></div><Button as="a" variant="outline" href={row.url} target="_blank" rel="noopener noreferrer">{t('Open copy','افتح النسخة')}</Button></div>)}</details>}
     {board==='nbais'&&historical&&<details className="readiness-registration">
       <summary>{t('2024 timetable · historical subject list','جدول ٢٠٢٤ · قائمة المواد التاريخية')}</summary>
       <p>{t('Past schedule only. Confirm current subjects, paper types and durations with NBAIS.','جدول سابق فقط. تحقق من المواد الحالية وأنواع الاختبارات ومددها لدى الهيئة.')}</p>
@@ -309,7 +311,7 @@ function OfficialSyllabusPanel({staff,t}) {
 }
 
 function SupervisedBuilder({t,close,refresh}) {
-  const [fields,setFields]=useState({board:'waec',kind:'written',name:'',subject:'',group:'',duration_minutes:'',max_marks:'',rubric:''})
+  const [fields,setFields]=useState({board:'waec',kind:'written',name:'',subject:'',group:'',duration_minutes:'',max_marks:'',rubric:'',remote:false,prompt:''})
   const [rev,setRev]=useState(0)
   const state=useRead('supervised/options/',rev,true)
   const mutation=useSave(refresh)
@@ -325,12 +327,14 @@ function SupervisedBuilder({t,close,refresh}) {
       </select></label>
       <label>{t('Paper name','اسم الاختبار')}<input className="form-control" required maxLength={150} value={fields.name} disabled={busy} onChange={e=>set('name',e.target.value)}/></label>
       <label>{t('Subject','المادة')}<select required className="form-control" value={fields.subject} disabled={busy} onChange={e=>set('subject',e.target.value)}><option value="">{t('Select subject','اختر المادة')}</option>{state.data?.subjects.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-      <label>{t('Class or group','الفصل أو المجموعة')}<select required className="form-control" value={fields.group} disabled={busy} onChange={e=>set('group',e.target.value)}><option value="">{t('Select group','اختر المجموعة')}</option>{state.data?.groups.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <label>{t('Class or group','الفصل أو المجموعة')}<select aria-label={t('Class or group','الفصل أو المجموعة')} required className="form-control" value={fields.group} disabled={busy} onChange={e=>set('group',e.target.value)}><option value="">{t('Select group','اختر المجموعة')}</option>{state.data?.groups.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
       <label>{t('Duration (minutes)','المدة بالدقائق')}<input className="form-control" type="number" required min="1" max="1440" value={fields.duration_minutes} disabled={busy} onChange={e=>set('duration_minutes',e.target.value)}/></label>
       <label>{t('Maximum marks','الدرجة الكلية')}<input className="form-control" type="number" required min=".01" max="99999.99" step=".01" value={fields.max_marks} disabled={busy} onChange={e=>set('max_marks',e.target.value)}/></label>
     </div>
+    <label className="readiness-confirm"><input type="checkbox" checked={fields.remote} disabled={busy} onChange={e=>set('remote',e.target.checked)}/>{t('Allow remote completion','إتاحة الإجابة عن بُعد')}</label>
+    {fields.remote&&<label>{t('Candidate prompt','تعليمات المرشح')}<textarea className="form-control" required rows={5} maxLength={6000} value={fields.prompt} disabled={busy} onChange={e=>set('prompt',e.target.value)}/></label>}
     <label>{t('Marking rubric (staff only)','معايير التصحيح (للموظفين فقط)')}<textarea className="form-control" required rows={5} maxLength={6000} value={fields.rubric} disabled={busy} onChange={e=>set('rubric',e.target.value)}/></label>
-    <small>{t('The active class roster is fixed at creation. Conduct the paper under supervision before entering marks.','تثبت قائمة الفصل النشط عند الإنشاء. نفذ الاختبار تحت الإشراف قبل إدخال الدرجات.')}</small>
+    <small>{t('The active class roster is fixed at creation. Remote papers use a timed submission; staff mark completed evidence.','تثبت قائمة الفصل النشط عند الإنشاء. نفذ الاختبار تحت الإشراف قبل إدخال الدرجات.')}</small>
     {mutation.error&&<p role="alert">{mutation.error}</p>}
     <div className="readiness-actions"><Button type="submit" disabled={busy||!state.data}>{t('Create paper','إنشاء الاختبار')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
   </form>
@@ -340,6 +344,7 @@ function SupervisedMarkRow({row,paper,t,refresh}) {
   const mutation=useSave(refresh)
   return <form className="readiness-registration" onSubmit={event=>{event.preventDefault();mutation.save('supervised/marks/'+row.id+'/',{score,feedback})}}>
     <strong>{row.candidate_name} · {row.candidate_code}</strong>
+    {paper.remote&&<StaffRemoteEvidence id={row.id} t={t}/>}
     <small>{row.released?t('Released','منشور'):row.score==null?t('Not marked','غير مصحح'):t('Awaiting release','بانتظار النشر')}</small>
     <div className="readiness-grid">
       <label>{t('Marks','الدرجة')} / {paper.max_marks}<input className="form-control" required type="number" min="0" max={paper.max_marks} step=".01" value={score} disabled={mutation.busy||row.released} onChange={e=>setScore(e.target.value)}/></label>
@@ -376,9 +381,166 @@ function SupervisedPanel({staff,t}) {
     {staff&&<small>{t('Local written, oral and practical assessments. Marks are recorded by staff, not automatically graded.','اختبارات كتابية وشفهية وعملية محلية. يسجل الموظفون الدرجات دون تصحيح آلي.')}</small>}
     {staff&&creating&&<SupervisedBuilder t={t} close={()=>setCreating(false)} refresh={refresh}/>}
     <ReadNotice state={state} t={t} retry={refresh}/>
-    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.name}</strong><small>{row.board.toUpperCase()} · {row.subject} · {paperType(row.kind,t)}</small>{staff?<small>{row.group} · {row.candidate_count} {t('candidates','مرشحون')}</small>:<><p>{row.score} / {row.max_marks}</p>{row.feedback&&<p style={{overflowWrap:'anywhere'}}>{row.feedback}</p>}</>}</div>{staff&&<Button variant="outline" onClick={()=>setSelected(row)}>{t('Mark papers','تصحيح الاختبارات')}</Button>}</div>)}
+    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.name}</strong><small>{row.board.toUpperCase()} · {row.subject} · {paperType(row.kind,t)}</small>{staff?<small>{row.group} · {row.remote?t('Remote','عن بُعد'):t('In person','حضوري')} · {row.candidate_count} {t('candidates','مرشحون')}</small>:<><p>{row.score} / {row.max_marks}</p>{row.feedback&&<p style={{overflowWrap:'anywhere'}}>{row.feedback}</p>}</>}</div>{staff&&<Button variant="outline" onClick={()=>setSelected(row)}>{t('Mark papers','تصحيح الاختبارات')}</Button>}</div>)}
     <Page data={state.data} page={page} setPage={setPage} t={t}/>
   </section>{staff&&selected&&<SupervisedRoster key={selected.id} paper={selected} t={t} close={()=>setSelected(null)}/>}</>
+}
+
+
+const RECORDING_LIMIT=5*1024*1024
+function StaffRemoteEvidence({id,t}) {
+  const [opened,setOpened]=useState(false),[src,setSrc]=useState(''),[error,setError]=useState('')
+  const state=useRead(opened?'supervised/marks/'+id+'/evidence/':null,0,true)
+  const controller=useRef(null)
+  const objectUrl=useRef('')
+  useEffect(()=>()=>{controller.current?.abort();if(objectUrl.current)URL.revokeObjectURL(objectUrl.current)},[])
+  async function loadRecording(){
+    controller.current?.abort()
+    const request=new AbortController();controller.current=request;setError('')
+    try{
+      const blob=await staffApiFetch(root+'supervised/marks/'+id+'/recording/',{responseType:'blob',cache:'no-store',signal:request.signal})
+      if(request.signal.aborted)return
+      if(objectUrl.current)URL.revokeObjectURL(objectUrl.current)
+      objectUrl.current=URL.createObjectURL(blob);setSrc(objectUrl.current)
+    }catch(e){if(!request.signal.aborted)setError(e.message)}
+  }
+  return <div><Button variant="outline" onClick={()=>setOpened(v=>!v)}>{opened?t('Hide evidence','إخفاء الإجابة'):t('Review evidence','مراجعة الإجابة')}</Button>
+    {opened&&<div className="readiness-registration">
+      {state.loading&&<p role="status">{t('Loading…','جار التحميل…')}</p>}
+      {(state.error||state.data?.pending)&&<p role="status">{t('No completed evidence available.','لا توجد إجابة مكتملة.')}</p>}
+      {state.data?.essay&&<p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{state.data.essay}</p>}
+      {state.data?.recording_size>0&&<><Button variant="outline" onClick={loadRecording}>{t('Load recording','تحميل التسجيل')}</Button>
+        {src&&(state.data.recording_type.startsWith('audio/')?<audio controls src={src}/>:<video controls playsInline src={src} style={{maxWidth:'100%'}}/>)}</>}
+      {error&&<p role="alert">{error}</p>}
+    </div>}
+  </div>
+}
+function CandidateRecorder({kind,t,file,setFile,disabled}) {
+  const [recording,setRecording]=useState(false),[waiting,setWaiting]=useState(false),[error,setError]=useState('')
+  const stream=useRef(null),recorder=useRef(null),mounted=useRef(true),preview=useRef(null)
+  const [url,setUrl]=useState('')
+  const video=kind==='practical'
+  function stop(){
+    if(recorder.current?.state==='recording')recorder.current.stop()
+    stream.current?.getTracks().forEach(track=>track.stop())
+    stream.current=null
+  }
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;stop()}},[])
+  useEffect(()=>{if(disabled)stop()},[disabled])
+  useEffect(()=>{if(!file){setUrl('');return}const objectUrl=URL.createObjectURL(file);setUrl(objectUrl);return()=>URL.revokeObjectURL(objectUrl)},[file])
+  async function start(){
+    setError('');setWaiting(true)
+    try{
+      if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw Error(t('Recording is unavailable in this browser. Choose a recording file instead.','التسجيل غير متاح في هذا المتصفح. اختر ملف تسجيل.'))
+      const input=await navigator.mediaDevices.getUserMedia({audio:true,video:video?{width:{ideal:640},height:{ideal:360},frameRate:{ideal:15,max:24}}:false})
+      if(!mounted.current||disabled){input.getTracks().forEach(track=>track.stop());return}
+      stream.current=input
+      if(preview.current&&video){preview.current.srcObject=input}
+      const formats=video?['video/webm;codecs=vp8,opus','video/mp4','video/webm']:['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg']
+      const mime=formats.find(x=>MediaRecorder.isTypeSupported(x))
+      if(!mime)throw Error(t('Unsupported recording format. Choose a file instead.','تنسيق التسجيل غير مدعوم. اختر ملفا.'))
+      const instance=new MediaRecorder(input,{mimeType:mime,audioBitsPerSecond:64000,...(video?{videoBitsPerSecond:350000}:{})})
+      recorder.current=instance
+      let parts=[],bytes=0,oversize=false
+      instance.ondataavailable=event=>{
+        if(!event.data.size)return
+        bytes+=event.data.size
+        if(bytes>RECORDING_LIMIT){oversize=true;stop();return}
+        parts.push(event.data)
+      }
+      instance.onstop=()=>{
+        if(!mounted.current)return
+        setRecording(false)
+        if(preview.current)preview.current.srcObject=null
+        if(oversize){setError(t('Recording exceeded 5 MiB. Try a shorter recording.','تجاوز التسجيل ٥ ميبيبايت. حاول تسجيلًا أقصر.'));return}
+        if(bytes){const type=(instance.mimeType||mime).split(';')[0];setFile(new File(parts,'response.'+(type.includes('mp4')?(video?'mp4':'m4a'):type.includes('ogg')?'ogg':'webm'),{type}))}
+      }
+      instance.onerror=()=>{stop();if(mounted.current)setError(t('Recording failed. Try again or choose a file.','فشل التسجيل. حاول مرة أخرى أو اختر ملفا.'))}
+      setFile(null);instance.start(250);setRecording(true)
+    }catch(e){stop();if(mounted.current)setError(e.message)}
+    finally{if(mounted.current)setWaiting(false)}
+  }
+  function choose(event){
+    setError('');const selected=event.target.files?.[0]
+    if(!selected)return
+    if(selected.size>RECORDING_LIMIT){setError(t('Choose a recording no larger than 5 MiB.','اختر تسجيلا لا يتجاوز ٥ ميبيبايت.'));return}
+    setFile(selected)
+  }
+  return <div className="readiness-registration">
+    <small>{t('Your microphone or camera is used only after you choose Record. Staff review only the final recording you submit. Maximum 5 MiB.','يستخدم الميكروفون أو الكاميرا عند اختيار التسجيل فقط. يراجع الموظفون التسجيل النهائي الذي ترسله فقط. الحد ٥ ميبيبايت.')}</small>
+    {video&&<video ref={preview} autoPlay muted playsInline style={{maxWidth:'100%',display:recording?'block':'none'}}/>}
+    <div className="readiness-actions">{recording?<Button variant="outline" onClick={stop}>{t('Stop recording','إيقاف التسجيل')}</Button>:<Button variant="outline" disabled={disabled||waiting} onClick={start}>{t('Record','تسجيل')}</Button>}</div>
+    <label>{t('Or choose a recording','أو اختر تسجيلا')}<input className="form-control" type="file" accept={video?'video/webm,video/mp4':'audio/webm,audio/mp4,audio/ogg,audio/wav,audio/x-wav'} onChange={choose} disabled={disabled||recording||waiting}/></label>
+    {url&&!recording&&(video?<video controls playsInline src={url} style={{maxWidth:'100%'}}/>:<audio controls src={url}/>)}
+    {error&&<p role="alert">{error}</p>}
+  </div>
+}
+function RemoteAnswer({initial,t,close,refresh}) {
+  const [detail,setDetail]=useState(initial),[essay,setEssay]=useState(initial.essay||''),[file,setFile]=useState(null)
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('')
+  const [clock,setClock]=useState(Date.now())
+  const offset=useRef(new Date(initial.server_now).getTime()-Date.now())
+  const requests=useRef(new Set())
+  useEffect(()=>{const id=setInterval(()=>setClock(Date.now()),1000);return()=>{clearInterval(id);requests.current.forEach(r=>r.abort())}},[])
+  const remaining=detail.expires_at?Math.max(0,Math.ceil((new Date(detail.expires_at).getTime()-clock-offset.current)/1000)):0
+  const active=detail.status==='in_progress'&&remaining>0
+  const written=detail.kind==='written'
+  async function send(path,body){
+    const controller=new AbortController();requests.current.add(controller)
+    try{return await apiFetch(root+'my/remote/'+detail.id+'/'+path+'/',{method:'POST',body,signal:controller.signal,cache:'no-store'})}
+    finally{requests.current.delete(controller)}
+  }
+  async function start(){
+    if(busy)return
+    setBusy(true);setError('')
+    try{const next=await send('start',{});offset.current=new Date(next.server_now).getTime()-Date.now();setClock(Date.now());setDetail(next);setEssay(next.essay||'')}
+    catch(e){setError(e.message)}finally{setBusy(false)}
+  }
+  useEffect(()=>{
+    if(!active||!written||busy||essay===(detail.essay||''))return
+    const timer=setTimeout(()=>{
+      send('save',{essay,finalize:false}).then(next=>{
+        setSaved(t('Draft saved','حفظت المسودة'))
+        if(next.status!=='in_progress')setDetail(next)
+        else setDetail(old=>({...old,essay:next.essay}))
+      }).catch(e=>{if(e.name!=='AbortError')setSaved(t('Draft not saved. Check your connection.','لم تحفظ المسودة. تحقق من الاتصال.'))})
+    },900)
+    return()=>clearTimeout(timer)
+  },[essay,active,written,busy,detail.essay])
+  async function finish(){
+    if(busy||!active)return
+    setBusy(true);setError('')
+    try{
+      let body={essay,finalize:true}
+      if(!written){body=new FormData();body.append('finalize','true');body.append('recording',file)}
+      const next=await send('save',body);setDetail(next);setFile(null);refresh()
+    }catch(e){setError(e.message)}finally{setBusy(false)}
+  }
+  return <section className="readiness-panel">
+    <div className="readiness-heading"><h3>{detail.name}</h3><Button variant="outline" disabled={busy} onClick={close}>{t('Close','إغلاق')}</Button></div>
+    {detail.status==='available'&&<><p>{detail.duration_minutes} {t('minutes. Start when ready. The timer continues if you leave.','دقيقة. ابدأ عندما تكون جاهزا. يستمر المؤقت عند الخروج.')}</p><Button disabled={busy} onClick={start}>{t('Start paper','ابدأ الاختبار')}</Button></>}
+    {active&&<><strong role="timer">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</strong><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{detail.prompt}</p>
+      {written?<><label>{t('Your essay','إجابتك الكتابية')}<textarea className="form-control" rows={12} maxLength={30000} disabled={busy} value={essay} onChange={e=>setEssay(e.target.value)}/></label><small role="status">{saved||t('Drafts save automatically.','تحفظ المسودات تلقائيا.')}</small></>:<CandidateRecorder kind={detail.kind} t={t} file={file} setFile={setFile} disabled={busy||!active}/>}
+      <Button disabled={busy||(written?!essay.trim():!file)} onClick={finish}>{t('Submit final answer','إرسال الإجابة النهائية')}</Button></>}
+    {detail.status==='submitted'&&<p role="status">{t('Submitted. Your examiner will review your answer.','تم الإرسال. سيراجع المصحح إجابتك.')}</p>}
+    {(detail.status==='expired'||detail.status==='in_progress'&&!active)&&<p role="status">{t('Time ended. Saved written work is frozen for review; an unsent recording cannot be submitted.','انتهى الوقت. تثبت الإجابة الكتابية المحفوظة للمراجعة؛ لا يمكن إرسال تسجيل غير مرسل.')}</p>}
+    {error&&<p role="alert">{error}</p>}
+  </section>
+}
+function RemoteWorkspace({id,t,close,refresh}) {
+  const [rev,setRev]=useState(0)
+  const state=useRead('my/remote/'+id+'/',rev,false)
+  return state.data?<RemoteAnswer initial={state.data} t={t} close={close} refresh={refresh}/>:<section className="readiness-panel"><Button variant="outline" onClick={close}>{t('Close','إغلاق')}</Button><ReadNotice state={state} t={t} retry={()=>setRev(v=>v+1)}/></section>
+}
+function RemotePanel({t}) {
+  const [page,setPage]=useState(1),[rev,setRev]=useState(0),[selected,setSelected]=useState(null)
+  const refresh=()=>setRev(v=>v+1)
+  const state=useRead('my/remote/?page='+page,rev,false)
+  if(selected)return <RemoteWorkspace key={selected} id={selected} t={t} close={()=>{setSelected(null);refresh()}} refresh={refresh}/>
+  return <section className="readiness-panel"><h2>{t('Online papers','اختبارات عن بُعد')}</h2><ReadNotice state={state} t={t} retry={refresh}/>
+    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.name}</strong><small>{row.subject} · {paperType(row.kind,t)} · {row.duration_minutes} {t('min','دقيقة')}</small></div><Button variant="outline" onClick={()=>setSelected(row.id)}>{row.status==='available'?t('Open','فتح'):row.status==='in_progress'?t('Resume','متابعة'):t('View status','عرض الحالة')}</Button></div>)}
+    <Page data={state.data} page={page} setPage={setPage} t={t}/>
+  </section>
 }
 
 export default function ReadinessExtensions({staff,t,available}) {
@@ -389,8 +551,9 @@ export default function ReadinessExtensions({staff,t,available}) {
       <Button variant={tab==='sources'?'primary':'outline'} aria-pressed={tab==='sources'} onClick={()=>setTab('sources')}>{t('Official syllabuses','المناهج الرسمية')}</Button>
       <Button variant={tab==='programme'?'primary':'outline'} aria-pressed={tab==='programme'} onClick={()=>setTab('programme')}>{t('Mock programmes','البرامج التجريبية')}</Button>
       <Button variant={tab==='supervised'?'primary':'outline'} aria-pressed={tab==='supervised'} onClick={()=>setTab('supervised')}>{t('Supervised papers','اختبارات حضورية')}</Button>
+      {!staff&&<Button variant={tab==='remote'?'primary':'outline'} aria-pressed={tab==='remote'} onClick={()=>setTab('remote')}>{t('Online papers','اختبارات عن بُعد')}</Button>}
       {staff&&<Button variant={tab==='format'?'primary':'outline'} aria-pressed={tab==='format'} onClick={()=>setTab('format')}>{t('Format check','فحص الصيغة')}</Button>}
     </div>
-    {tab==='syllabus'?<SyllabusPanel staff={staff} t={t}/>:tab==='sources'?<OfficialSyllabusPanel staff={staff} t={t}/>:tab==='supervised'?<SupervisedPanel staff={staff} t={t}/>:tab==='format'&&staff?<FormatPanel t={t}/>:<ProgrammePanel staff={staff} t={t} available={available}/>}
+    {tab==='syllabus'?<SyllabusPanel staff={staff} t={t}/>:tab==='sources'?<OfficialSyllabusPanel staff={staff} t={t}/>:tab==='remote'&&!staff?<RemotePanel t={t}/>:tab==='supervised'?<SupervisedPanel staff={staff} t={t}/>:tab==='format'&&staff?<FormatPanel t={t}/>:<ProgrammePanel staff={staff} t={t} available={available}/>}
   </div>
 }

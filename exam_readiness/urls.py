@@ -1,7 +1,13 @@
 from django.urls import path
-from . import views, advanced_views as advanced, supervised
+from . import views, advanced_views as advanced, supervised, remote
 
 urlpatterns = [
+    path("my/remote/", remote.MyRemotePapers.as_view()),
+    path("my/remote/<int:mark_id>/", remote.MyRemotePaper.as_view()),
+    path("my/remote/<int:mark_id>/start/", remote.StartRemotePaper.as_view()),
+    path("my/remote/<int:mark_id>/save/", remote.SaveRemotePaper.as_view()),
+    path("supervised/marks/<int:mark_id>/evidence/", remote.StaffEvidence.as_view()),
+    path("supervised/marks/<int:mark_id>/recording/", remote.StaffRecording.as_view()),
     path("supervised/options/", supervised.StaffOptions.as_view()),
     path("supervised/", supervised.StaffPapers.as_view()),
     path("supervised/<int:paper_id>/marks/", supervised.StaffMarks.as_view()),

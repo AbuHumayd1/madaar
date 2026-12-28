@@ -144,6 +144,8 @@ class SupervisedPaper(models.Model):
     duration_minutes = models.PositiveSmallIntegerField()
     max_marks = models.DecimalField(max_digits=7, decimal_places=2)
     rubric = models.TextField(max_length=6000)
+    remote = models.BooleanField(default=False)
+    prompt = models.TextField(max_length=6000, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -177,3 +179,27 @@ class SupervisedMark(models.Model):
             models.CheckConstraint(condition=(models.Q(score__isnull=True, marked_by__isnull=True) | models.Q(score__isnull=False, marked_by__isnull=False)), name="readiness_manual_mark_shape"),
             models.CheckConstraint(condition=(models.Q(released_at__isnull=True, released_by__isnull=True) | (models.Q(released_at__isnull=False, released_by__isnull=False, score__isnull=False, marked_by__isnull=False) & ~models.Q(released_by=models.F("marked_by")))), name="readiness_manual_release_shape"),
         ]
+
+
+class SupervisedSubmission(models.Model):
+    """Timed, private remote evidence; one immutable final submission per assigned mark."""
+    mark = models.OneToOneField(SupervisedMark, on_delete=models.PROTECT, related_name="submission")
+    started_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    submitted_at = models.DateTimeField(null=True)
+    essay = models.TextField(max_length=30000, blank=True)
+    recording = models.BinaryField(null=True, editable=False)
+    recording_type = models.CharField(max_length=40, blank=True)
+    recording_size = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("started_at")), name="readiness_remote_timer"),
+            models.CheckConstraint(condition=models.Q(submitted_at__isnull=True) | models.Q(submitted_at__gte=models.F("started_at"),submitted_at__lte=models.F("expires_at")), name="readiness_remote_submit_time"),
+            models.CheckConstraint(condition=models.Q(recording_size__lte=5242880), name="readiness_remote_recording_limit"),
+        ]
+
+
+class RemoteRecordingBudget(models.Model):
+    """Single database lock serializes the bounded recording allowance."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)

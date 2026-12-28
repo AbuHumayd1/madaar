@@ -27,6 +27,13 @@ class PaperInput(serializers.Serializer):
     duration_minutes = serializers.IntegerField(min_value=1,max_value=1440)
     max_marks = serializers.DecimalField(max_digits=7,decimal_places=2,min_value=Decimal("0.01"))
     rubric = serializers.CharField(max_length=6000)
+    remote = serializers.BooleanField(default=False)
+    prompt = serializers.CharField(max_length=6000,allow_blank=True,required=False,default="")
+
+    def validate(self,data):
+        if data["remote"] and not data["prompt"].strip():
+            raise serializers.ValidationError("Enter the candidate prompt for a remote paper.")
+        return data
 
 
 class MarkInput(serializers.Serializer):
@@ -49,7 +56,7 @@ def marks(institution):
 def paper_data(row):
     return {"id":row.pk,"name":row.name,"subject":row.subject.name,"group":row.group.name,"board":row.board,
             "kind":row.kind,"duration_minutes":row.duration_minutes,"max_marks":str(row.max_marks),
-            "rubric":row.rubric,"candidate_count":row.candidate_count}
+            "rubric":row.rubric,"remote":row.remote,"prompt":row.prompt,"candidate_count":row.candidate_count}
 
 
 def mark_data(row, actor, releaser):
@@ -118,7 +125,9 @@ class StaffMark(StaffView):
         row=get_object_or_404(marks(institution).select_for_update(of=("self",)),pk=mark_id)
         if row.released_at is not None:
             raise ValidationError("Withhold the published mark before changing it.")
-        serializer=MarkInput(data=request.data)
+        from .remote import require_completed_evidence
+        require_completed_evidence(row)
+        serializer=MarkInput(data=request.data
         serializer.is_valid(raise_exception=True)
         data=serializer.validated_data
         if data["score"]>row.max_marks:

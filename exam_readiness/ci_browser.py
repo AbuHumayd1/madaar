@@ -31,6 +31,10 @@ def seed():
     assert fixture.post(f"syllabus/{version}/activation/", {"active": True}).status_code == 200
     for exam, options, correct in [(a, ao, True), (b, bo, False)]:
         publish_result(fixture.grade(exam, options, correct).pk, actor=fixture.admin)
+    for kind,name,prompt in (("written","Browser remote essay","Write a paragraph."),("oral","Browser remote recording","Record a short response.")):
+        result=fixture.post("supervised/",{"board":"nbais","kind":kind,"name":name,"subject":fixture.subject.pk,"group":fixture.group.pk,
+                            "duration_minutes":10,"max_marks":"20.00","rubric":"Local marking rubric.","remote":True,"prompt":prompt})
+        assert result.status_code==201,result.data
 
 
 def signed_in(browser, email, viewport):
@@ -47,7 +51,7 @@ def run():
     guard()
     from playwright.sync_api import sync_playwright, expect
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+        browser = playwright.chromium.launch(args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])
         staff = signed_in(browser, "admin-mark@example.test", {"width": 1366, "height": 900})
         page = staff.new_page()
         page.goto(URL + "/app/exam-readiness")
@@ -110,7 +114,7 @@ def run():
         form.get_by_label("Examination board").select_option("nbais")
         form.get_by_label("Paper type").select_option("oral")
         form.get_by_label("Paper name").fill("Browser oral paper")
-        form.get_by_label("Subject", exact=True).select_option(label="Maths")
+        form.get_by_role("combobox", name="Subject", exact=True).select_option(label="Maths")
         form.get_by_label("Class or group").select_option(label="Preparation class")
         form.get_by_label("Duration (minutes)").fill("10")
         form.get_by_label("Maximum marks").fill("20")
@@ -122,13 +126,13 @@ def run():
         mark_page.goto(URL+"/app/exam-readiness")
         expect(mark_page.get_by_role("heading", name="External Exam Readiness")).to_be_visible(timeout=20000)
         mark_page.get_by_role("button", name="Supervised papers", exact=True).click()
-        mark_page.get_by_role("button", name="Mark papers", exact=True).click()
+        mark_page.locator(".readiness-row").filter(has_text="Browser oral paper").get_by_role("button", name="Mark papers", exact=True).click()
         mark_page.get_by_label("Marks /", exact=False).fill("15.25")
         mark_page.get_by_label("Feedback").fill("Keep practising.")
         mark_page.get_by_role("button", name="Save mark").click()
         expect(mark_page.get_by_text("Awaiting release", exact=True)).to_be_visible()
         examiner.close()
-        page.get_by_role("button", name="Mark papers", exact=True).click()
+        page.locator(".readiness-row").filter(has_text="Browser oral paper").get_by_role("button", name="Mark papers", exact=True).click()
         page.get_by_role("button", name="Release", exact=True).click()
         expect(page.get_by_text("Released", exact=True)).to_be_visible()
         staff.close()
@@ -158,7 +162,40 @@ def run():
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "Mobile supervised results overflow"
         denied = learner.request.get(URL + "/api/v1/exam-readiness/formats/")
         assert denied.status in (403, 404)
+        page.get_by_role("button", name="Online papers", exact=True).click()
+        page.locator(".readiness-row").filter(has_text="Browser remote essay").get_by_role("button", name="Open", exact=True).click()
+        expect(page.get_by_text("Write a paragraph.", exact=True)).not_to_be_visible()
+        page.get_by_role("button", name="Start paper", exact=True).click()
+        expect(page.get_by_text("Write a paragraph.", exact=True)).to_be_visible()
+        page.get_by_label("Your essay").fill("A saved browser essay.")
+        expect(page.get_by_text("Draft saved", exact=True)).to_be_visible(timeout=10000)
+        page.get_by_role("button", name="Close", exact=True).click()
+        page.locator(".readiness-row").filter(has_text="Browser remote essay").get_by_role("button", name="Resume", exact=True).click()
+        expect(page.get_by_label("Your essay")).to_have_value("A saved browser essay.")
+        page.get_by_role("button", name="Submit final answer", exact=True).click()
+        expect(page.get_by_text("Submitted. Your examiner will review your answer.", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Close", exact=True).click()
+        page.locator(".readiness-row").filter(has_text="Browser remote recording").get_by_role("button", name="Open", exact=True).click()
+        page.get_by_role("button", name="Start paper", exact=True).click()
+        expect(page.get_by_text("Record a short response.", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Record", exact=True).click()
+        expect(page.get_by_role("button", name="Stop recording", exact=True)).to_be_visible()
+        page.wait_for_timeout(1000)  # Capture actual fake-device audio in Chromium.
+        page.get_by_role("button", name="Stop recording", exact=True).click()
+        expect(page.locator("audio")).to_be_visible()
+        page.get_by_role("button", name="Submit final answer", exact=True).click()
+        expect(page.get_by_text("Submitted. Your examiner will review your answer.", exact=True)).to_be_visible()
         learner.close()
+        reviewer=signed_in(browser,"examiner-mark@example.test",{"width":1366,"height":900})
+        page=reviewer.new_page()
+        page.goto(URL+"/app/exam-readiness")
+        expect(page.get_by_role("heading", name="External Exam Readiness")).to_be_visible(timeout=20000)
+        page.get_by_role("button", name="Supervised papers", exact=True).click()
+        page.locator(".readiness-row").filter(has_text="Browser remote recording").get_by_role("button", name="Mark papers", exact=True).click()
+        page.get_by_role("button", name="Review evidence", exact=True).click()
+        page.get_by_role("button", name="Load recording", exact=True).click()
+        expect(page.locator("audio")).to_be_visible()
+        reviewer.close()
         browser.close()
     print("PASS: real Chromium staff starter map, coverage and format checks; mobile learner revision and role isolation.")
 

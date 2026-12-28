@@ -126,6 +126,37 @@ def is_nbais_historical_reference(board, url):
         return False
 
 
+
+# Publicly indexed third-party copies. Editions/authorization are not certified
+# by the board; do not use as an official format specification or complete outline.
+WAEC_SOFT_COPIES = (
+    ("Mathematics","https://schoolnews.com.ng/wp-content/uploads/2026/11/waec-syllabus-mathematics.pdf","PDF copy",("Number and computation","Algebra and equations","Geometry and measurement","Trigonometry","Statistics and probability")),
+    ("Economics","https://schoolnews.com.ng/wp-content/uploads/2026/11/waec-syllabus-economics.pdf","PDF copy",("Economic concepts and systems","Supply and demand","Production and costs","Markets and enterprise","Population and employment","Agriculture and industry","Public finance and development","International trade")),
+    ("Chemistry","https://schoolnews.com.ng/wp-content/uploads/2026/11/waec-syllabus-chemistry.pdf","PDF copy",("Matter and bonding","Stoichiometry","Acids and bases","Chemical rates and equilibrium","Organic chemistry","Laboratory techniques")),
+    ("Physics","https://lekkiheadmaster.com/wp-content/uploads/2026/10/WAEC-PHYSICS-SYLLABUS.pdf","Historical PDF copy",("Measurement and mechanics","Thermal physics","Waves and optics","Electricity and magnetism","Atomic and nuclear physics","Electronics")),
+    ("Arabic","https://api-ir.unilag.edu.ng/server/api/core/bitstreams/aaffa4f6-67e4-48be-9760-8de52ee93dea/content","Historical university repository reference",("Composition and grammar","Reading comprehension","Translation","Conversation","Arabic literature")),
+    ("Islamic Studies","https://myschool.ng/classroom/waec-syllabus/islamic-religious-knowledge-irk","Online study reference",("Islamic history","Qur'an study","Hadith study","Tawhid and jurisprudence")),
+    ("Biology","https://myschool.ng/classroom/waec-syllabus/biology","Online study reference",("Cells and living organisms","Nutrition and metabolism","Genetics and reproduction","Ecology and health","Practical biology")),
+)
+
+
+def waec_provisional_references():
+    return [{"id":f"waec-copy-{i}","board":"waec","subject":name,"url":url,"kind":kind,
+             "scope":"provisional_starter","revision":"Unverified public copy · checked 2026-12-28",
+             "entries":[{"code":f"LOCAL-{j}","label":label} for j,label in enumerate(labels,1)]}
+            for i,(name,url,kind,labels) in enumerate(WAEC_SOFT_COPIES,1)]
+
+
+def is_provisional_soft_copy(board,url):
+    return board=="waec" and any(url==row[1] for row in WAEC_SOFT_COPIES)
+
+
+def validate_syllabus_reference(board,url):
+    if not is_provisional_soft_copy(board,url):
+        validate_official_reference(board,url)
+    return url
+
+
 def resource_directory():
     """Public references only. No tenant, learner, or question-bank content."""
     direct = {row["label"]:row["url"] for row in SOURCES["jamb"] if row["kind"]=="subject_reference"}
@@ -153,5 +184,6 @@ def resource_directory():
             {"id":"nbais-access","subject":"Syllabus access","url":SOURCES["nbais"][2]["url"],"access":"registration_guidance","edition_status":"authorized_copy_required"},
         ],
         "nbais_historical": nbais_historical_reference(),
+        "waec_provisional": waec_provisional_references(),
         "checked_on":"2026-12-28",
     }
