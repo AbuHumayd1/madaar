@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   django-postgres:
-    runs-on: ubuntu-latest
+    # Playwright 1.51.0 supports Ubuntu 24.04, not the newer latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -89,6 +90,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Real Chromium readiness walkthrough (disposable database)
+        id: readiness_browser
         run: |
           npm --prefix frontend ci --no-audit --no-fund
           pip install playwright==1.51.0
@@ -103,6 +105,7 @@ jobs:
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/
           python -m exam_readiness.ci_browser
       - name: Run full test suite on PostgreSQL
+        if: ${{ !cancelled() && (success() || steps.readiness_browser.outcome == 'failure') }}
         run: python manage.py test --noinput --verbosity 1
 
   frontend:
