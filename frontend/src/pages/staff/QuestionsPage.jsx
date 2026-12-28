@@ -135,7 +135,7 @@ export function importReviewPage(preview, navigation = initialReviewNavigation) 
     start: questions.length ? page * 10 + 1 : 0, end: Math.min((page + 1) * 10, questions.length),
     visible: questions.slice(page * 10, page * 10 + 10) }
 }
-function useCopy() {
+export function useCopy() {
   const { label, direction } = useLanguageMode()
   return { t: text => label(text, copy[text] || text), direction, label }
 }
@@ -252,7 +252,7 @@ export function ImportReview(props) {
   }, [navigation.questionId])
   return <ImportReviewContent {...props} navigation={navigation} navigate={navigate} />
 }
-export function ImportReviewContent({ preview, t, busy, onChange, onConfirm, onCancel, onCreateSubject, onKeyUpload, onKeySave, onKeyRemove, onTemplate, onClassify, onDelete, subjects, navigation = initialReviewNavigation, navigate = () => {} }) {
+export function ImportReviewContent({ preview, t, busy, onChange, onConfirm, onCancel, onCreateSubject, onKeyUpload, onKeySave, onKeyRemove, onTemplate, onClassify, onDelete, subjects, fixedSubject = false, navigation = initialReviewNavigation, navigate = () => {} }) {
   const [creatingSubject,setCreatingSubject] = useState(false)
   const [metadata, setMetadata] = useState({difficulty:preview.metadata.difficulty || 'medium', default_marks:preview.metadata.default_marks || '1.00'})
   useEffect(() => {setMetadata({difficulty:preview.metadata.difficulty || 'medium', default_marks:preview.metadata.default_marks || '1.00'})},[preview.import_session_id,preview.metadata.difficulty,preview.metadata.default_marks])
@@ -268,7 +268,7 @@ export function ImportReviewContent({ preview, t, busy, onChange, onConfirm, onC
     {onDelete && <button disabled={busy} onClick={()=>onDelete(preview)}>{t('Delete Import')}</button>}
     <ImportBlocks preview={preview} t={t} busy={busy} onClassify={onClassify}/>
     {onKeySave && <AnswerKeyPanel preview={preview} t={t} busy={busy} onUpload={onKeyUpload} onSave={onKeySave} onRemove={onKeyRemove} onTemplate={onTemplate}/>}
-    <form className="import-metadata" onSubmit={e => {e.preventDefault();onChange({metadata:{...preview.metadata,...metadata,subject:preview.subject_id ?? null}})}}><SubjectSelector preview={preview} subjects={subjects} t={t} busy={busy} onChange={onChange} /><label>{t('Difficulty')}<select value={metadata.difficulty || 'medium'} onChange={e => setMetadata({...metadata,difficulty:e.target.value})}>{['easy','medium','hard'].map(v => <option key={v} value={v}>{t(v[0].toUpperCase()+v.slice(1))}</option>)}</select></label><label>{t('Default marks')}<input type="number" min="0.01" step="0.01" value={metadata.default_marks || '1.00'} onChange={e => setMetadata({...metadata,default_marks:e.target.value})} /></label><button disabled={busy}>{t('Save metadata')}</button></form>
+    <form className="import-metadata" onSubmit={e => {e.preventDefault();onChange({metadata:{...preview.metadata,...metadata,subject:preview.subject_id ?? null}})}}>{fixedSubject ? <p>{t('Subject')}: <bdi>{preview.subject_name}</bdi></p> : <SubjectSelector preview={preview} subjects={subjects} t={t} busy={busy} onChange={onChange} />}<label>{t('Difficulty')}<select value={metadata.difficulty || 'medium'} onChange={e => setMetadata({...metadata,difficulty:e.target.value})}>{['easy','medium','hard'].map(v => <option key={v} value={v}>{t(v[0].toUpperCase()+v.slice(1))}</option>)}</select></label><label>{t('Default marks')}<input type="number" min="0.01" step="0.01" value={metadata.default_marks || '1.00'} onChange={e => setMetadata({...metadata,default_marks:e.target.value})} /></label><button disabled={busy}>{t('Save metadata')}</button></form>
     {onCreateSubject && (creatingSubject ? <CreateSubjectForm t={t} busy={busy} onCreate={onCreateSubject} onCancel={() => setCreatingSubject(false)} /> : <button type="button" disabled={busy} onClick={() => setCreatingSubject(true)}>{t('+ Create new subject')}</button>)}
     <details open={!preview.confirmation.eligible || navigation.filter!=='all' || !!navigation.questionId}><summary>{t('Review Questions')}</summary><nav className="import-section-nav" aria-label={t('Section title')}><button aria-current={navigation.sectionId === 'all' ? 'page' : undefined} onClick={() => navigate({ type:'sectionId', value:'all' })}>{t('All sections')} ({preview.summary.questions_detected})</button>{preview.sections.map(s => <button key={s.id} aria-current={s.id === navigation.sectionId ? 'page' : undefined} onClick={() => navigate({ type:'sectionId', value:s.id })}><bdi>{s.source_title}</bdi> ({s.questions.length})</button>)}</nav>
     <div className="import-actions"><label>{t('Status')}<select value={navigation.filter} onChange={e => navigate({ type:'filter', value:e.target.value })}>{[['all','All'],['ready','Ready'],['needs_review','Needs review'],['error','Errors']].map(([v,l]) => <option key={v} value={v}>{t(l)}</option>)}</select></label><label>{t('Search questions')}<input type="search" value={navigation.search} onChange={e => navigate({ type:'search', value:e.target.value })} /></label><label><input type="checkbox" checked={!!navigation.includedOnly} onChange={e => navigate({ type:'includedOnly', value:e.target.checked })} />{t('Included questions')}</label>{onCancel && <button disabled={busy} onClick={onCancel}>{t('Cancel')}</button>}</div>
