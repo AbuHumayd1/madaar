@@ -48,3 +48,10 @@ test('NBAIS is selectable for staff and learners without claiming official forma
   assert.ok(extensions.includes("'nbais'"))
   assert.ok(extensions.includes('written and oral recitation assessments are not graded here'))
 })
+
+test('NBAIS historical paper list is separate from official current syllabus mappings',()=>{
+  const source=fs.readFileSync(new URL('../src/pages/readiness/ReadinessExtensions.jsx',import.meta.url),'utf8')
+  assert.ok(source.includes('nbais_historical'))
+  assert.ok(source.includes('Past schedule only. Confirm current subjects, paper types and durations'))
+  assert.ok(source.includes('Open 2024 timetable'))
+})

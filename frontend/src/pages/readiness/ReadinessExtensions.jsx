@@ -255,6 +255,7 @@ function OfficialSyllabusPanel({staff,t}) {
   const [board,setBoard]=useState('jamb'),[search,setSearch]=useState(''),[rev,setRev]=useState(0),[opened,setOpened]=useState(null),[topicSearch,setTopicSearch]=useState('')
   const state=useRead(staff?'sources/':'my/sources/',rev,staff)
   const rows=(state.data?.[board]||[]).filter(row=>row.subject.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  const historical=state.data?.nbais_historical
   return <section className="readiness-panel">
     <div className="readiness-heading"><h2>{t('Official syllabuses','المناهج الرسمية')}</h2></div>
     <div className="readiness-grid"><Board value={board} change={v=>{setBoard(v);setSearch('');setOpened(null);setTopicSearch('')}} t={t}/>
@@ -276,7 +277,13 @@ function OfficialSyllabusPanel({staff,t}) {
         <Button as="a" variant="outline" href={row.catalogue_url} target="_blank" rel="noopener noreferrer">{t('Open source catalogue','افتح دليل المصدر')}</Button>
       </section>}
     </div>)}
-    {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>}
+    {board==='nbais'&&historical&&<details className="readiness-registration">
+      <summary>{t('2024 timetable · historical subject list','جدول ٢٠٢٤ · قائمة المواد التاريخية')}</summary>
+      <p>{t('Past schedule only. Confirm current subjects, paper types and durations with NBAIS.','جدول سابق فقط. تحقق من المواد الحالية وأنواع الاختبارات ومددها لدى الهيئة.')}</p>
+      <ul>{historical.groups.map(row=><li key={row.subject}>{t(row.subject,row.subject_ar)} <small>· {t('Papers','الأوراق')} {row.papers.join(', ')}</small></li>)}</ul>
+      <Button as="a" variant="outline" href={historical.source_url} target="_blank" rel="noopener noreferrer">{t('Open 2024 timetable','افتح جدول ٢٠٢٤')}</Button>
+    </details>}
+    {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>
   </section>
 }
 export default function ReadinessExtensions({staff,t,available}) {

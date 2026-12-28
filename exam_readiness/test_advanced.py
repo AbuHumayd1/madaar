@@ -298,6 +298,14 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertEqual({row["subject"] for row in data["nbais"] if row["access"]=="programme_guidance"},
                          {"SAISSCE","Tahfeez","Science stream"})
         self.assertTrue(all(row["edition_status"]=="authorized_copy_required" for row in data["nbais"]))
+        historic=data["nbais_historical"]
+        self.assertEqual(historic["scope"],"historical_timetable_only")
+        self.assertEqual(historic["edition"],"June/July 2024")
+        self.assertEqual(len(historic["groups"]),19)
+        self.assertEqual(len({row["subject"] for row in historic["groups"]}),19)
+        self.assertEqual(historic["source_url"],"https://www.nbais.com.ng/june-july-2024-examination-table")
+        self.assertEqual(next(row for row in historic["groups"] if row["subject"]=="Arabic Language")["papers"],["I","II","III"])
+        self.assertTrue(all(set(row)=={"subject","subject_ar","papers"} and row["subject_ar"] for row in historic["groups"]))
         self.client.force_authenticate(self.student)
         self.assertEqual(self.get("my/sources/").data,data)
         self.assertIn(self.get("sources/").status_code,(403,404))

@@ -79,6 +79,33 @@ JAMB_SUBJECTS = (
 )
 
 
+# The official notice and its scanned timetable list numbered papers, not
+# objective/written formats. Historical schedule groups are not a current
+# syllabus, subject eligibility rule, or a source of assessment defaults.
+NBAIS_TIMETABLE = "https://www.nbais.com.ng/june-july-2024-examination-table"
+NBAIS_HISTORICAL_GROUPS = (
+    ("Arabic Language", "اللغة العربية", ("I", "II", "III")),
+    ("Government / Physics", "الحكومة / الفيزياء", ("I", "II")),
+    ("Islamic Studies", "الدراسات الإسلامية", ("I", "II", "III")),
+    ("Qur'anic Studies", "الدراسات القرآنية", ("I", "II", "III")),
+    ("English Language", "اللغة الإنجليزية", ("I", "II")),
+    ("Civic Education", "التربية المدنية", ("I", "II")),
+    ("Agricultural Science", "العلوم الزراعية", ("I", "II")),
+    ("Chemistry", "الكيمياء", ("I", "II")),
+    ("Literature in English", "الأدب الإنجليزي", ("I", "II", "III")),
+    ("Computer Studies", "علوم الحاسوب", ("I", "II")),
+    ("One Nigerian Language", "إحدى اللغات النيجيرية", ("I", "II")),
+    ("Mathematics", "الرياضيات", ("I", "II")),
+    ("Further Maths / IMGT", "الرياضيات الإضافية / IMGT", ("I", "II")),
+    ("Health Education", "التربية الصحية", ("I", "II")),
+    ("Economics", "الاقتصاد", ("I", "II")),
+    ("Islamic History", "التاريخ الإسلامي", ("I", "II")),
+    ("Geography", "الجغرافيا", ("I", "II")),
+    ("French", "اللغة الفرنسية", ("I", "II")),
+    ("Biology", "الأحياء", ("I", "II")),
+)
+
+
 def resource_directory():
     """Public references only. No tenant, learner, or question-bank content."""
     direct = {row["label"]:row["url"] for row in SOURCES["jamb"] if row["kind"]=="subject_reference"}
@@ -105,5 +132,13 @@ def resource_directory():
             {"id":"nbais-science","subject":"Science stream","url":SOURCES["nbais"][1]["url"],"access":"programme_guidance","edition_status":"authorized_copy_required"},
             {"id":"nbais-access","subject":"Syllabus access","url":SOURCES["nbais"][2]["url"],"access":"registration_guidance","edition_status":"authorized_copy_required"},
         ],
+        "nbais_historical": {
+            "edition":"June/July 2024",
+            "published_on":"2024-06-11",
+            "source_url":NBAIS_TIMETABLE,
+            "scope":"historical_timetable_only",
+            "groups":[{"subject":name,"subject_ar":arabic,"papers":list(papers)}
+                      for name,arabic,papers in NBAIS_HISTORICAL_GROUPS],
+        },
         "checked_on":"2026-12-28",
     }
