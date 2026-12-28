@@ -22,7 +22,7 @@ export function examError(error) {
   if (error.status === 409 && error.data?.code === 'credential_exists') return 'A credential already exists. Use Reset PIN to issue a new PIN.'
   if (error.status === 400) {
     const data = error.data
-    const labels = { non_field_errors: '', title: 'Title', subject: 'Subject', group: 'Group / Cohort', questions: 'Questions', start_at: 'Start', end_at: 'End', duration_minutes: 'Duration', attempt_limit: 'Attempt limit', pass_mark: 'Pass mark', exam_code: 'Exam code', expires_at: 'Expiry', assessment: 'Exam', candidate: 'Candidate', status: 'Status', detail: '' }
+    const labels = { non_field_errors: '', title: 'Exam name', subject: 'Subject', group: 'Group / Cohort', questions: 'Questions', start_at: 'Start', end_at: 'End', duration_minutes: 'Duration', attempt_limit: 'Attempt limit', pass_mark: 'Pass mark', exam_code: 'Exam code', expires_at: 'Expiry', assessment: 'Exam', candidate: 'Candidate', status: 'Status', detail: '' }
     if (data && typeof data === 'object') return Object.entries(data).map(([field, value]) => `${labels[field] === '' ? '' : `${labels[field] || field}: `}${Array.isArray(value) ? value.join(' ') : String(value)}`).join(' ')
   }
   return 'We could not complete this request. Please try again.'

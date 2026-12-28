@@ -27,6 +27,21 @@ def eligible_subject_questions(institution, subject, search=""):
     return queryset
 
 
+def eligible_exam_questions(exam, user, search="", subject=None):
+    if not exam.is_combined:
+        return eligible_subject_questions(exam.institution, exam.subject, search)
+    from questions.models import Question
+    from subjects.access import visible_subjects
+    subjects = visible_subjects(user, exam.institution)
+    if subject is not None:
+        subjects = subjects.filter(pk=subject)
+    queryset = Question.objects.filter(institution=exam.institution, subject__in=subjects,
+        status=Question.Status.APPROVED, content_locked=True, available_for_new_assessments=True)
+    if search:
+        queryset = queryset.filter(text__icontains=search)
+    return queryset
+
+
 def question_document_order(question):
     """Retain import document/section order; ordinary bank questions fall back to ID."""
     metadata = question.source_metadata if isinstance(question.source_metadata, dict) else {}

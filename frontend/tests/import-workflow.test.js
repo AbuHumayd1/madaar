@@ -97,6 +97,6 @@ test('English bilingual and Arabic RTL structure preserve choice labels',()=>{
 test('mode survives question metadata saves and deletion refreshes the list',async()=>{
  const source=await readFile(new URL('../src/pages/staff/QuestionsPage.jsx',import.meta.url),'utf8')
  assert.match(source,/manageImportAction\(item,'delete'/);assert.match(source,/result\?\.deleted\)returnToBank/)
- assert.match(source,/onContinue=\{id=>navigate\(`\/app\/questions\/import\/word\/\$\{id\}`\)/)
- assert.match(source,/WordImportForm subjects=\{subjects\} t=\{t\}/);assert.match(source,/if\(result && apply\)setPreview/)
+ assert.match(source,/onContinue=\{id=>navigate\(withContext\(`\/app\/questions\/import\/word\/\$\{id\}`\)\)/);assert.match(source,/navigate\(withContext\('\/app\/questions'\)\)/)
+ assert.match(source,/WordImportForm preferredSubject=\{preferredSubject\} subjects=\{subjects\} t=\{t\}/);assert.match(source,/if\(result && apply\)setPreview/)
 })

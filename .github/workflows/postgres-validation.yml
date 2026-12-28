@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   django-postgres:
-    runs-on: ubuntu-latest
+    # Playwright 1.51.0 supports Ubuntu 24.04, not the newer latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -83,7 +84,28 @@ jobs:
             sudo apt-get install -y --no-install-recommends redis-server
           fi
           python manage.py test assessments.test_socket_hall_rehearsal --noinput --verbosity 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Real Chromium readiness walkthrough (disposable database)
+        id: readiness_browser
+        run: |
+          npm --prefix frontend ci --no-audit --no-fund
+          pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python manage.py shell -c 'from exam_readiness.ci_browser import seed; seed()'
+          python manage.py runserver localhost:8000 --noreload >/tmp/madaar-browser-api.log 2>&1 &
+          api=$!
+          npm --prefix frontend run dev -- --host localhost --port 5173 --strictPort >/tmp/madaar-browser-web.log 2>&1 &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true; cat /tmp/madaar-browser-api.log /tmp/madaar-browser-web.log' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:8000/healthz/
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/
+          python -m exam_readiness.ci_browser
       - name: Run full test suite on PostgreSQL
+        if: ${{ !cancelled() && (success() || steps.readiness_browser.outcome == 'failure') }}
         run: python manage.py test --noinput --verbosity 1
 
   frontend:

@@ -6,6 +6,7 @@ import Icon from '../components/common/Icon.jsx'
 import LogoWordmark from '../components/common/LogoWordmark.jsx'
 import AccountMenu from '../components/common/AccountMenu.jsx'
 import { useLanguageMode } from '../context/LanguageModeContext.jsx'
+import useReadinessAccess from '../hooks/useReadinessAccess.js'
 import LanguageModeControl from '../components/common/LanguageModeControl.jsx'
 
 const navigation = [
@@ -15,12 +16,12 @@ const navigation = [
   ['/student/report-cards', 'Report Cards', 'file'],
 ]
 
-function StudentNavigation({ onNavigate, mobile = false }) {
+function StudentNavigation({ onNavigate, mobile = false, readiness = false }) {
   const { label } = useLanguageMode()
-  const arabicLabels = { Dashboard: 'لوحة التحكم', 'My Exams': 'اختباراتي', 'My Results': 'نتائجي', 'Report Cards': 'بطاقات تقاريري' }
+  const arabicLabels = { Dashboard: 'لوحة التحكم', 'My Exams': 'اختباراتي', 'My Results': 'نتائجي', 'Report Cards': 'بطاقات تقاريري', 'Exam Readiness': 'الاستعداد للاختبارات' }
   return (
     <nav className={mobile ? 'student-mobile-nav' : 'student-nav'} aria-label="Student navigation">
-      {navigation.map(([to, english, icon, end]) => <NavLink key={to} to={to} end={end} title={english} onClick={onNavigate} className={({ isActive }) => `student-nav__link${isActive ? ' is-active' : ''}`}><Icon name={icon} /><span>{label(english, arabicLabels[english] || english)}</span></NavLink>)}
+      {[...navigation, ...(readiness ? [['/student/exam-readiness', 'Exam Readiness', 'clipboard']] : [])].map(([to, english, icon, end]) => <NavLink key={to} to={to} end={end} title={english} onClick={onNavigate} className={({ isActive }) => `student-nav__link${isActive ? ' is-active' : ''}`}><Icon name={icon} /><span>{label(english, arabicLabels[english] || english)}</span></NavLink>)}
     </nav>
   )
 }
@@ -30,19 +31,20 @@ export default function StudentLayout() {
   const { pathname } = useLocation()
   const { direction } = useLanguageMode()
   const examMode = pathname === '/student/exam' || pathname.startsWith('/student/exam/')
+  const readiness = useReadinessAccess(!examMode)
   const closeMenu = () => setMenuOpen(false)
 
   return (
     <div className={`student-layout${examMode ? ' student-layout--exam' : ''}`} dir={direction}>
       {!examMode && <Drawer open={menuOpen} onClose={closeMenu} title="Student menu" className="student-mobile-drawer">
-        <StudentNavigation mobile onNavigate={closeMenu} />
+        <StudentNavigation mobile onNavigate={closeMenu} readiness={readiness} />
         <ThemeSwitch /><LanguageModeControl />
       </Drawer>}
 
       <div className="student-workspace">
         {!examMode && <header className="student-topbar">
           <LogoWordmark to="/student" />
-          <StudentNavigation />
+          <StudentNavigation readiness={readiness} />
           <div className="student-topbar__actions">
             <ThemeSwitch /><LanguageModeControl />
             <AccountMenu />

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from .models import Subject
 class SubjectSerializer(serializers.ModelSerializer):
+    code = serializers.CharField(max_length=64, required=False)
     def validate(self, attrs):
         if 'owner_scope' in self.initial_data:
             raise serializers.ValidationError({'owner_scope': 'Ownership is assigned by this endpoint.'})

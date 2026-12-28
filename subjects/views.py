@@ -1,3 +1,4 @@
+from uuid import uuid4
 from institutions.workspace_access import WorkspaceAccessMixin
 from audit.models import AuditEvent
 from audit.services import record_event
@@ -47,13 +48,13 @@ class SubjectViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
         from institutions.models import Institution
         from institutions.entitlements import require_capability, CORE
         require_capability(Institution.objects.get(pk=institution_id), CORE)
-        code = serializer.validated_data["code"]
+        code = serializer.validated_data.get("code") or f"SUB-{uuid4().hex}"
         duplicate_error = {"code": "A subject with this code already exists in this institution."}
         if Subject.objects.filter(institution_id=institution_id, code=code).exists():
             raise ValidationError(duplicate_error)
         try:
             with transaction.atomic():
-                serializer.save(institution_id=institution_id)
+                serializer.save(institution_id=institution_id, code=code)
         except ModelValidationError as error:
             raise ValidationError(error.message_dict if hasattr(error, 'message_dict') else error.messages)
         except IntegrityError:

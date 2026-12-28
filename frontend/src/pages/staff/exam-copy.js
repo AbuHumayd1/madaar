@@ -1,4 +1,5 @@
 export const examCopy = {
+  'Exam name': 'اسم الاختبار', 'Exam name (optional)': 'اسم الاختبار (اختياري)', 'Combined exam': 'اختبار مجمع', 'Combined exam (no specific subject)': 'اختبار مجمع (بدون مادة محددة)', 'Upload Word questions': 'رفع أسئلة Word', 'This exam’s uploads': 'ملفات هذا الاختبار', 'All subjects': 'جميع المواد',
   'Your assessment collection starts here': 'تبدأ مجموعة تقييماتك هنا',
   'Prepare an assessment from your question bank, then schedule access for your learners. Try changing your filters if you expected a record.': 'جهّز تقييمًا من بنك الأسئلة ثم جدول وصول المتعلمين إليه. جرّب تغيير المرشحات إذا كنت تتوقع سجلًا.',
   'Assessments': 'التقييمات', 'Create assessment': 'إنشاء تقييم',

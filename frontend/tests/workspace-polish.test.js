@@ -31,7 +31,8 @@ test('subject cards show only existing metadata with stable accents after reorde
 test('subject form retains validation, safe error display and busy state', () => {
   const html = render(SubjectCreateForm, { fields: { name: 'Maths', code: 'MAT' }, label: t, busy: true, error: 'Subject already exists', setFields() {}, create() {}, close() {} })
   assert.ok(html.toLowerCase().includes('maxlength="160"'))
-  assert.ok(html.toLowerCase().includes('maxlength="64"'))
+  assert.ok(!html.toLowerCase().includes('maxlength="64"'))
+  assert.equal((html.match(/<input/g)||[]).length,1)
   assert.ok(html.includes('required=""'))
   assert.ok(html.includes('disabled=""'))
   assert.ok(html.includes('role="alert"'))
