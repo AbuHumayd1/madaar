@@ -1,7 +1,13 @@
 from django.urls import path
-from . import views, advanced_views as advanced
+from . import views, advanced_views as advanced, supervised
 
 urlpatterns = [
+    path("supervised/options/", supervised.StaffOptions.as_view()),
+    path("supervised/", supervised.StaffPapers.as_view()),
+    path("supervised/<int:paper_id>/marks/", supervised.StaffMarks.as_view()),
+    path("supervised/marks/<int:mark_id>/", supervised.StaffMark.as_view()),
+    path("supervised/marks/<int:mark_id>/publication/", supervised.StaffPublication.as_view()),
+    path("my/supervised/", supervised.MyMarks.as_view()),
     path("sources/", advanced.StaffOfficialSources.as_view()),
     path("my/sources/", advanced.LearnerOfficialSources.as_view()),
     path("syllabus/<int:version_id>/coverage/", advanced.StaffCoverage.as_view()),

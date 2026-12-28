@@ -307,6 +307,80 @@ function OfficialSyllabusPanel({staff,t}) {
     {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>}
   </section>
 }
+
+function SupervisedBuilder({t,close,refresh}) {
+  const [fields,setFields]=useState({board:'waec',kind:'written',name:'',subject:'',group:'',duration_minutes:'',max_marks:'',rubric:''})
+  const [rev,setRev]=useState(0)
+  const state=useRead('supervised/options/',rev,true)
+  const mutation=useSave(refresh)
+  const set=(key,value)=>setFields(old=>({...old,[key]:value}))
+  const busy=mutation.busy
+  return <form className="readiness-registration" onSubmit={event=>{event.preventDefault();mutation.save('supervised/',{...fields,subject:Number(fields.subject),group:Number(fields.group),duration_minutes:Number(fields.duration_minutes)},close)}}>
+    <h3>{t('New supervised paper','اختبار حضوري جديد')}</h3>
+    <ReadNotice state={state} t={t} retry={()=>setRev(n=>n+1)}/>
+    <div className="readiness-grid">
+      <Board value={fields.board} change={v=>set('board',v)} t={t} disabled={busy}/>
+      <label>{t('Paper type','نوع الاختبار')}<select className="form-control" value={fields.kind} disabled={busy} onChange={e=>set('kind',e.target.value)}>
+        <option value="written">{t('Written','كتابي')}</option><option value="oral">{t('Oral','شفهي')}</option><option value="practical">{t('Practical','عملي')}</option>
+      </select></label>
+      <label>{t('Paper name','اسم الاختبار')}<input className="form-control" required maxLength={150} value={fields.name} disabled={busy} onChange={e=>set('name',e.target.value)}/></label>
+      <label>{t('Subject','المادة')}<select required className="form-control" value={fields.subject} disabled={busy} onChange={e=>set('subject',e.target.value)}><option value="">{t('Select subject','اختر المادة')}</option>{state.data?.subjects.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <label>{t('Class or group','الفصل أو المجموعة')}<select required className="form-control" value={fields.group} disabled={busy} onChange={e=>set('group',e.target.value)}><option value="">{t('Select group','اختر المجموعة')}</option>{state.data?.groups.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+      <label>{t('Duration (minutes)','المدة بالدقائق')}<input className="form-control" type="number" required min="1" max="1440" value={fields.duration_minutes} disabled={busy} onChange={e=>set('duration_minutes',e.target.value)}/></label>
+      <label>{t('Maximum marks','الدرجة الكلية')}<input className="form-control" type="number" required min=".01" max="99999.99" step=".01" value={fields.max_marks} disabled={busy} onChange={e=>set('max_marks',e.target.value)}/></label>
+    </div>
+    <label>{t('Marking rubric (staff only)','معايير التصحيح (للموظفين فقط)')}<textarea className="form-control" required rows={5} maxLength={6000} value={fields.rubric} disabled={busy} onChange={e=>set('rubric',e.target.value)}/></label>
+    <small>{t('The active class roster is fixed at creation. Conduct the paper under supervision before entering marks.','تثبت قائمة الفصل النشط عند الإنشاء. نفذ الاختبار تحت الإشراف قبل إدخال الدرجات.')}</small>
+    {mutation.error&&<p role="alert">{mutation.error}</p>}
+    <div className="readiness-actions"><Button type="submit" disabled={busy||!state.data}>{t('Create paper','إنشاء الاختبار')}</Button><Button variant="outline" disabled={busy} onClick={close}>{t('Cancel','إلغاء')}</Button></div>
+  </form>
+}
+function SupervisedMarkRow({row,paper,t,refresh}) {
+  const [score,setScore]=useState(row.score??''),[feedback,setFeedback]=useState(row.feedback)
+  const mutation=useSave(refresh)
+  return <form className="readiness-registration" onSubmit={event=>{event.preventDefault();mutation.save('supervised/marks/'+row.id+'/',{score,feedback})}}>
+    <strong>{row.candidate_name} · {row.candidate_code}</strong>
+    <small>{row.released?t('Released','منشور'):row.score==null?t('Not marked','غير مصحح'):t('Awaiting release','بانتظار النشر')}</small>
+    <div className="readiness-grid">
+      <label>{t('Marks','الدرجة')} / {paper.max_marks}<input className="form-control" required type="number" min="0" max={paper.max_marks} step=".01" value={score} disabled={mutation.busy||row.released} onChange={e=>setScore(e.target.value)}/></label>
+      <label>{t('Feedback','ملاحظات')}<input className="form-control" maxLength={2000} value={feedback} disabled={mutation.busy||row.released} onChange={e=>setFeedback(e.target.value)}/></label>
+    </div>
+    {mutation.error&&<p role="alert">{mutation.error}</p>}
+    <div className="readiness-actions">
+      {!row.released&&<Button type="submit" disabled={mutation.busy||score===''}>{t('Save mark','حفظ الدرجة')}</Button>}
+      {!row.released&&row.can_release&&<Button variant="outline" disabled={mutation.busy||score!==row.score||feedback!==row.feedback} onClick={()=>mutation.save('supervised/marks/'+row.id+'/publication/',{release:true})}>{t('Release','نشر')}</Button>}
+      {row.can_withhold&&<Button variant="outline" disabled={mutation.busy} onClick={()=>mutation.save('supervised/marks/'+row.id+'/publication/',{release:false})}>{t('Withhold','حجب')}</Button>}
+    </div>
+  </form>
+}
+const paperType=(kind,t)=>kind==='written'?t('Written','كتابي'):kind==='oral'?t('Oral','شفهي'):t('Practical','عملي')
+function SupervisedRoster({paper,t,close}) {
+  const [page,setPage]=useState(1),[rev,setRev]=useState(0)
+  const refresh=()=>setRev(n=>n+1)
+  const state=useRead('supervised/'+paper.id+'/marks/?page='+page,rev,true)
+  return <section className="readiness-panel">
+    <div className="readiness-heading"><h3>{paper.name}</h3><Button variant="outline" onClick={close}>{t('Close','إغلاق')}</Button></div>
+    <details><summary>{t('Marking rubric','معايير التصحيح')}</summary><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{paper.rubric}</p></details>
+    <p>{t('A different authorized staff member must release the mark.','يجب أن ينشر الدرجة موظف آخر مخول.')}</p>
+    <ReadNotice state={state} t={t} retry={refresh}/>
+    {state.data?.results.map(row=><SupervisedMarkRow key={row.id} row={row} paper={paper} t={t} refresh={refresh}/>)}
+    <Page data={state.data} page={page} setPage={setPage} t={t}/>
+  </section>
+}
+function SupervisedPanel({staff,t}) {
+  const [page,setPage]=useState(1),[rev,setRev]=useState(0),[creating,setCreating]=useState(false),[selected,setSelected]=useState(null)
+  const refresh=()=>setRev(n=>n+1)
+  const state=useRead((staff?'supervised/':'my/supervised/')+'?page='+page,rev,staff)
+  return <><section className="readiness-panel">
+    <div className="readiness-heading"><h2>{t('Supervised papers','اختبارات حضورية')}</h2>{staff&&<Button onClick={()=>setCreating(v=>!v)}>{t('New paper','اختبار جديد')}</Button>}</div>
+    {staff&&<small>{t('Local written, oral and practical assessments. Marks are recorded by staff, not automatically graded.','اختبارات كتابية وشفهية وعملية محلية. يسجل الموظفون الدرجات دون تصحيح آلي.')}</small>}
+    {staff&&creating&&<SupervisedBuilder t={t} close={()=>setCreating(false)} refresh={refresh}/>}
+    <ReadNotice state={state} t={t} retry={refresh}/>
+    {state.data?.results.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.name}</strong><small>{row.board.toUpperCase()} · {row.subject} · {paperType(row.kind,t)}</small>{staff?<small>{row.group} · {row.candidate_count} {t('candidates','مرشحون')}</small>:<><p>{row.score} / {row.max_marks}</p>{row.feedback&&<p style={{overflowWrap:'anywhere'}}>{row.feedback}</p>}</>}</div>{staff&&<Button variant="outline" onClick={()=>setSelected(row)}>{t('Mark papers','تصحيح الاختبارات')}</Button>}</div>)}
+    <Page data={state.data} page={page} setPage={setPage} t={t}/>
+  </section>{staff&&selected&&<SupervisedRoster key={selected.id} paper={selected} t={t} close={()=>setSelected(null)}/>}</>
+}
+
 export default function ReadinessExtensions({staff,t,available}) {
   const [tab,setTab]=useState('syllabus')
   return <div className="readiness-extensions">
@@ -314,8 +388,9 @@ export default function ReadinessExtensions({staff,t,available}) {
       <Button variant={tab==='syllabus'?'primary':'outline'} aria-pressed={tab==='syllabus'} onClick={()=>setTab('syllabus')}>{t('Syllabus','المنهج')}</Button>
       <Button variant={tab==='sources'?'primary':'outline'} aria-pressed={tab==='sources'} onClick={()=>setTab('sources')}>{t('Official syllabuses','المناهج الرسمية')}</Button>
       <Button variant={tab==='programme'?'primary':'outline'} aria-pressed={tab==='programme'} onClick={()=>setTab('programme')}>{t('Mock programmes','البرامج التجريبية')}</Button>
+      <Button variant={tab==='supervised'?'primary':'outline'} aria-pressed={tab==='supervised'} onClick={()=>setTab('supervised')}>{t('Supervised papers','اختبارات حضورية')}</Button>
       {staff&&<Button variant={tab==='format'?'primary':'outline'} aria-pressed={tab==='format'} onClick={()=>setTab('format')}>{t('Format check','فحص الصيغة')}</Button>}
     </div>
-    {tab==='syllabus'?<SyllabusPanel staff={staff} t={t}/>:tab==='sources'?<OfficialSyllabusPanel staff={staff} t={t}/>:tab==='format'&&staff?<FormatPanel t={t}/>:<ProgrammePanel staff={staff} t={t} available={available}/>}
+    {tab==='syllabus'?<SyllabusPanel staff={staff} t={t}/>:tab==='sources'?<OfficialSyllabusPanel staff={staff} t={t}/>:tab==='supervised'?<SupervisedPanel staff={staff} t={t}/>:tab==='format'&&staff?<FormatPanel t={t}/>:<ProgrammePanel staff={staff} t={t} available={available}/>}
   </div>
 }

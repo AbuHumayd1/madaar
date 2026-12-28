@@ -126,3 +126,54 @@ class ObjectivePaperSpecification(models.Model):
             models.CheckConstraint(condition=models.Q(questions__gte=1,questions__lte=1000,minutes__gte=1,minutes__lte=1440),name="readiness_spec_bounds"),
             models.CheckConstraint(condition=models.Q(options__isnull=True)|models.Q(options__gte=2,options__lte=20),name="readiness_spec_options"),
         ]
+
+
+class SupervisedPaper(models.Model):
+    """Institution-authored, supervised human-marked practice; not an official board sitting."""
+    class Kind(models.TextChoices):
+        WRITTEN = "written", "Written"
+        ORAL = "oral", "Oral"
+        PRACTICAL = "practical", "Practical"
+
+    institution = models.ForeignKey("institutions.Institution", on_delete=models.PROTECT)
+    subject = models.ForeignKey("subjects.Subject", on_delete=models.PROTECT)
+    group = models.ForeignKey("groups.Group", on_delete=models.PROTECT)
+    board = models.CharField(max_length=8, choices=PreparationAssessment.Board.choices)
+    kind = models.CharField(max_length=9, choices=Kind.choices)
+    name = models.CharField(max_length=150)
+    duration_minutes = models.PositiveSmallIntegerField()
+    max_marks = models.DecimalField(max_digits=7, decimal_places=2)
+    rubric = models.TextField(max_length=6000)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-pk",)
+        constraints = [
+            models.CheckConstraint(condition=models.Q(board__in=("jamb","waec","neco","nbais")), name="readiness_manual_board"),
+            models.CheckConstraint(condition=models.Q(kind__in=("written","oral","practical")), name="readiness_manual_kind"),
+            models.CheckConstraint(condition=models.Q(max_marks__gt=0, duration_minutes__gte=1, duration_minutes__lte=1440), name="readiness_manual_bounds"),
+        ]
+
+
+class SupervisedMark(models.Model):
+    paper = models.ForeignKey(SupervisedPaper, on_delete=models.PROTECT, related_name="marks")
+    candidate = models.ForeignKey("candidates.Candidate", on_delete=models.PROTECT)
+    # Snapshot account identity. No result is exposed to a subsequently reassigned account.
+    candidate_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    max_marks = models.DecimalField(max_digits=7, decimal_places=2)
+    score = models.DecimalField(max_digits=7, decimal_places=2, null=True)
+    feedback = models.TextField(max_length=2000, blank=True)
+    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    released_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    released_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("candidate_id",)
+        constraints = [
+            models.UniqueConstraint(fields=("paper","candidate"), name="readiness_manual_unique_mark"),
+            models.CheckConstraint(condition=models.Q(max_marks__gt=0) & (models.Q(score__isnull=True) | models.Q(score__gte=0, score__lte=models.F("max_marks"))), name="readiness_manual_score_bounds"),
+            models.CheckConstraint(condition=(models.Q(score__isnull=True, marked_by__isnull=True) | models.Q(score__isnull=False, marked_by__isnull=False)), name="readiness_manual_mark_shape"),
+            models.CheckConstraint(condition=(models.Q(released_at__isnull=True, released_by__isnull=True) | (models.Q(released_at__isnull=False, released_by__isnull=False, score__isnull=False, marked_by__isnull=False) & ~models.Q(released_by=models.F("marked_by")))), name="readiness_manual_release_shape"),
+        ]
