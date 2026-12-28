@@ -1,6 +1,6 @@
 """Official reference directory, not a licensed copy of board syllabuses.
 
-Links verified 2026-12-27. Availability and editions must be rechecked by staff;
+Links reviewed 2026-12-28. Availability and editions must be rechecked by staff;
 a link is not an endorsement or evidence that a locally entered mapping is complete.
 """
 from urllib.parse import urlsplit
@@ -9,7 +9,7 @@ from rest_framework.exceptions import ValidationError
 
 SOURCES = {
     "jamb": [
-        {"label": "JAMB IBASS", "url": "https://ibass.jamb.gov.ng/", "kind": "portal"},
+        {"label": "JAMB IBASS e-syllabus", "url": "https://ibass.jamb.gov.ng/e-syllabus", "kind": "portal"},
         {"label": "Use of English", "url": "https://ibass.jamb.gov.ng/static/media/Use%20of%20English.d103d53b91e0ef776e71.pdf", "kind": "subject_reference"},
         {"label": "Mathematics", "url": "https://ibass.jamb.gov.ng/static/media/MATHS%20SYLLABUS.e38b5e51e2f2c5eb7b9e.pdf", "kind": "subject_reference"},
         {"label": "Chemistry", "url": "https://ibass.jamb.gov.ng/static/media/new%20chemistry%20syllabus.25c24aa179ca0b233009.pdf", "kind": "subject_reference"},
@@ -20,6 +20,11 @@ SOURCES = {
         {"label":"Geography","url":"https://ibass.jamb.gov.ng/static/media/Geography%20syllabus.8ef3afc8ec815f524e93.pdf","kind":"subject_reference"},
         {"label":"Agriculture","url":"https://ibass.jamb.gov.ng/static/media/AgricPdf.9465f3cd595e9542868a.pdf","kind":"subject_reference"},
         {"label": "Biology (confirm applicable edition)", "url": "https://ibass.jamb.gov.ng/assets/uploads/Biology.pdf", "kind": "subject_reference"},
+        {"label":"Literature in English","url":"https://ibass.jamb.gov.ng/assets/uploads/Literature-in-English.pdf","kind":"subject_reference"},
+        {"label":"Physical and Health Education","url":"https://ibass.jamb.gov.ng/assets/uploads/Physical-Health-Education.pdf","kind":"subject_reference"},
+        {"label":"Igbo","url":"https://ibass.jamb.gov.ng/assets/uploads/Igbo.pdf","kind":"subject_reference"},
+        {"label":"Music","url":"https://ibass.jamb.gov.ng/assets/uploads/Music.pdf","kind":"subject_reference"},
+        {"label":"Yoruba","url":"https://ibass.jamb.gov.ng/static/media/Yoruba%20Syllabus%202025%20Reviewed.9a349b29e9f3bae3bb89.pdf","kind":"subject_reference"},
     ],
     "waec": [
         {"label": "WAEC Nigeria syllabus access guidance", "url": "https://waecnigeria.org/node/30", "kind": "guidance"},
@@ -48,3 +53,43 @@ def validate_official_reference(board, url):
     except (ValueError, TypeError):
         raise ValidationError({"source_url": "Use an HTTPS reference on the selected examination board's official domain."})
     return url
+
+
+# All 25 subjects listed on the live official IBASS e-syllabus catalogue
+# on 2026-12-28. The catalogue uses a PDF viewer; not every PDF exposes a
+# separately indexable URL. Link those through the official subject picker.
+JAMB_SUBJECTS = (
+    ("Agriculture science","Agriculture"), ("Arabic",None), ("Art",None),
+    ("Biology","Biology (confirm applicable edition)"), ("Chemistry","Chemistry"),
+    ("Christian religious studies",None), ("Commerce",None), ("Computer studies",None),
+    ("Economics","Economics"), ("French",None), ("Geography","Geography"),
+    ("Government","Government"), ("Hausa",None), ("History",None),
+    ("Home-Economics",None), ("Igbo","Igbo"), ("Islamic-Studies","Islamic Religious Studies"),
+    ("Literature-In-English","Literature in English"), ("Mathematics","Mathematics"),
+    ("Music","Music"), ("Physics","Physics"), ("Physical and Health Education","Physical and Health Education"),
+    ("Principles of Accounts",None), ("Use of English","Use of English"), ("Yoruba","Yoruba"),
+)
+
+
+def resource_directory():
+    """Public references only. No tenant, learner, or question-bank content."""
+    direct = {row["label"]:row["url"] for row in SOURCES["jamb"] if row["kind"]=="subject_reference"}
+    catalogue = "https://ibass.jamb.gov.ng/e-syllabus"
+    return {
+        "jamb": [
+            {"id":f"jamb-subject-{index+1}","subject":name,"url":direct.get(label,catalogue),
+             "access":"direct_pdf" if label in direct else "subject_picker",
+             "catalogue_url":catalogue,"edition_status":"confirm_applicable_edition"}
+            for index,(name,label) in enumerate(JAMB_SUBJECTS)
+        ],
+        "waec": [
+            {"id":"waec-access","subject":"WASSCE syllabus access","url":SOURCES["waec"][0]["url"],"access":"registration_guidance"},
+            {"id":"waec-subjects","subject":"WASSCE approved subject rules","url":SOURCES["waec"][1]["url"],"access":"registration_guidance"},
+            {"id":"waec-texts","subject":"2026–2030 selected reading texts","url":SOURCES["waec"][2]["url"],"access":"reading_list"},
+        ],
+        "neco": [
+            {"id":"neco-access","subject":"SSCE Internal syllabus access","url":SOURCES["neco"][0]["url"],"access":"registration_guidance"},
+            {"id":"neco-edition","subject":"2027 SSCE Internal registration guide","url":SOURCES["neco"][1]["url"],"access":"paid_syllabus_guidance"},
+        ],
+        "checked_on":"2026-12-28",
+    }

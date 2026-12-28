@@ -2,6 +2,8 @@ from django.urls import path
 from . import views, advanced_views as advanced
 
 urlpatterns = [
+    path("sources/", advanced.StaffOfficialSources.as_view()),
+    path("my/sources/", advanced.LearnerOfficialSources.as_view()),
     path("syllabus/<int:version_id>/coverage/", advanced.StaffCoverage.as_view()),
     path("formats/", advanced.StaffFormats.as_view()),
     path("formats/local/", advanced.StaffPaperSpecifications.as_view()),

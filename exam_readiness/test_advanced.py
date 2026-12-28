@@ -150,7 +150,7 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         pa,_,_=self.mock("Paper A",topic)
         pb,_,_=self.mock("Paper B",topic)
         options=self.get("syllabus/options/").data
-        self.assertEqual(len(options["templates"]),7)
+        self.assertEqual(len(options["templates"]),15)
         self.assertTrue(all(t["scope"]=="starter_outline" and t["entries"] for t in options["templates"]))
         formats=self.get("formats/").data
         self.assertEqual((formats["utme"]["questions"],formats["utme"]["minutes"]),(180,120))
@@ -266,3 +266,22 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertFalse(check.data["official_equivalence"])
         self.client.force_authenticate(self.student)
         self.assertIn(self.get(path).status_code,(403,404))
+
+
+    def test_official_source_directory_covers_all_ibass_subjects_without_claiming_unverified_editions(self):
+        response=self.get("sources/")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response["Cache-Control"],"private, no-store")
+        data=response.data
+        self.assertEqual(len(data["jamb"]),25)
+        self.assertEqual(len({row["subject"] for row in data["jamb"]}),25)
+        self.assertEqual(sum(row["access"]=="direct_pdf" for row in data["jamb"]),15)
+        self.assertTrue(all(row["url"].startswith("https://ibass.jamb.gov.ng/") for row in data["jamb"]))
+        self.assertTrue(all(row["edition_status"]=="confirm_applicable_edition" for row in data["jamb"]))
+        arabic=next(row for row in data["jamb"] if row["subject"]=="Arabic")
+        self.assertEqual(arabic["access"],"subject_picker")
+        self.assertEqual(arabic["url"],"https://ibass.jamb.gov.ng/e-syllabus")
+        self.assertFalse(any(row["access"]=="direct_pdf" for row in data["waec"]+data["neco"]))
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.get("my/sources/").data,data)
+        self.assertIn(self.get("sources/").status_code,(403,404))

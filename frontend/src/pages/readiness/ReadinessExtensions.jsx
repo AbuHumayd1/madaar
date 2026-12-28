@@ -251,14 +251,34 @@ function ProgrammePanel({staff,t,available}) {
     <p>{t('Independent timed papers, not a single official exam session or official scaled grade.','اختبارات مستقلة محددة الوقت، وليست جلسة رسمية واحدة أو درجة رسمية.')}</p>
   </section>
 }
+function OfficialSyllabusPanel({staff,t}) {
+  const [board,setBoard]=useState('jamb'),[search,setSearch]=useState(''),[rev,setRev]=useState(0)
+  const state=useRead(staff?'sources/':'my/sources/',rev,staff)
+  const rows=(state.data?.[board]||[]).filter(row=>row.subject.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  return <section className="readiness-panel">
+    <div className="readiness-heading"><h2>{t('Official syllabuses','المناهج الرسمية')}</h2></div>
+    <div className="readiness-grid"><Board value={board} change={v=>{setBoard(v);setSearch('')}} t={t}/>
+      {board==='jamb'&&<label>{t('Find a subject','ابحث عن مادة')}<input type="search" className="form-control" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
+    </div>
+    {board==='jamb'&&<p>{t('Open the board’s PDF or select the subject on IBASS. Confirm the applicable edition.','افتح ملف الجهة أو اختر المادة في IBASS وتحقق من الإصدار.')}</p>}
+    {board==='waec'&&<p>{t('The board provides subject syllabuses through candidate registration. The public reading list and subject rules are not full syllabuses.','توفر الجهة المناهج عبر تسجيل المرشحين. قائمة القراءة وقواعد المواد ليست مناهج كاملة.')}</p>}
+    {board==='neco'&&<p>{t('The 2027 registration guide states that the syllabus is sold separately. Obtain the authorized copy for local mapping.','يوضح دليل تسجيل ٢٠٢٧ أن المنهج يباع بشكل منفصل. احصل على النسخة المصرح بها للربط المحلي.')}</p>}
+    <ReadNotice state={state} t={t} retry={()=>setRev(v=>v+1)}/>
+    {rows.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.subject}</strong><small>{row.access==='direct_pdf'?t('Official PDF','ملف رسمي'):row.access==='subject_picker'?t('Official subject catalogue','دليل المواد الرسمي'):row.access==='reading_list'?t('Reading list','قائمة القراءة'):row.access==='paid_syllabus_guidance'?t('Syllabus purchase guidance','إرشادات شراء المنهج'):t('Board guidance','إرشادات الجهة')}</small></div>
+      <Button as="a" variant="outline" href={row.url} target="_blank" rel="noopener noreferrer">{row.access==='direct_pdf'?t('Open PDF','افتح الملف'):row.access==='subject_picker'?t('Open catalogue','افتح الدليل'):t('Open reference','افتح المرجع')}</Button>
+    </div>)}
+    {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>}
+  </section>
+}
 export default function ReadinessExtensions({staff,t,available}) {
   const [tab,setTab]=useState('syllabus')
   return <div className="readiness-extensions">
     <div className="readiness-actions" role="group" aria-label={t('Preparation resources','موارد الاستعداد')}>
       <Button variant={tab==='syllabus'?'primary':'outline'} aria-pressed={tab==='syllabus'} onClick={()=>setTab('syllabus')}>{t('Syllabus','المنهج')}</Button>
+      <Button variant={tab==='sources'?'primary':'outline'} aria-pressed={tab==='sources'} onClick={()=>setTab('sources')}>{t('Official syllabuses','المناهج الرسمية')}</Button>
       <Button variant={tab==='programme'?'primary':'outline'} aria-pressed={tab==='programme'} onClick={()=>setTab('programme')}>{t('Mock programmes','البرامج التجريبية')}</Button>
       {staff&&<Button variant={tab==='format'?'primary':'outline'} aria-pressed={tab==='format'} onClick={()=>setTab('format')}>{t('Format check','فحص الصيغة')}</Button>}
     </div>
-    {tab==='syllabus'?<SyllabusPanel staff={staff} t={t}/>:tab==='format'&&staff?<FormatPanel t={t}/>:<ProgrammePanel staff={staff} t={t} available={available}/>}
+    {tab==='syllabus'?<SyllabusPanel staff={staff} t={t}/>:tab==='sources'?<OfficialSyllabusPanel staff={staff} t={t}/>:tab==='format'&&staff?<FormatPanel t={t}/>:<ProgrammePanel staff={staff} t={t} available={available}/>}
   </div>
 }

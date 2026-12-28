@@ -9,7 +9,7 @@ from questions.models import Topic
 from subjects.models import Subject
 from .models import PreparationAssessment, MockPaper
 from .services import eligible_profiles, released_results
-from .source_directory import SOURCES
+from .source_directory import SOURCES, resource_directory
 from .reference_templates import study_templates
 from .coverage import coverage_entries
 from .paper_specifications import specifications, spec_data, create_specification
@@ -264,3 +264,15 @@ class StaffPaperSpecifications(StaffView):
         parser.is_valid(raise_exception=True)
         row=create_specification(institution,request.user,parser.validated_data)
         return Response(spec_data(row),status=201)
+
+
+class StaffOfficialSources(StaffView):
+    def get(self, request):
+        self.institution(request)
+        return Response(resource_directory())
+
+
+class LearnerOfficialSources(StudentView):
+    def get(self, request):
+        self.candidate(request)
+        return Response(resource_directory())
