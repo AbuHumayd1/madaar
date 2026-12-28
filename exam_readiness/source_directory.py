@@ -37,12 +37,18 @@ SOURCES = {
         {"label": "NECO SSCE Internal syllabus access", "url": "https://neco.gov.ng/exams/ssce-internal", "kind": "guidance"},
         {"label": "2027 SSCE Internal registration guidelines", "url": "https://neco.gov.ng/2027%20SSCE%20INTERNAL%20REGISTRATION%20GUIDELINES.pdf", "kind": "guidance"},
     ],
+    "nbais": [
+        {"label": "NBAIS programmes and curriculum guidance", "url": "https://nbais.gov.ng/about", "kind": "guidance"},
+        {"label": "NBAIS SAISSCE, Tahfeez and Science streams", "url": "https://www.nbais.com.ng/", "kind": "guidance"},
+        {"label": "Obtain authorized NBAIS syllabuses", "url": "https://nbais.gov.ng/contact", "kind": "guidance"},
+    ],
 }
 
 HOSTS = {
     "jamb": {"jamb.gov.ng", "www.jamb.gov.ng", "ibass.jamb.gov.ng"},
     "waec": {"waecnigeria.org", "www.waecnigeria.org"},
     "neco": {"neco.gov.ng", "www.neco.gov.ng"},
+    "nbais": {"nbais.gov.ng", "www.nbais.gov.ng", "nbais.com.ng", "www.nbais.com.ng"},
 }
 
 
@@ -92,6 +98,12 @@ def resource_directory():
         "neco": [
             {"id":"neco-access","subject":"SSCE Internal syllabus access","url":SOURCES["neco"][0]["url"],"access":"registration_guidance"},
             {"id":"neco-edition","subject":"2027 SSCE Internal registration guide","url":SOURCES["neco"][1]["url"],"access":"paid_syllabus_guidance"},
+        ],
+        "nbais": [
+            {"id":"nbais-saissce","subject":"SAISSCE","url":SOURCES["nbais"][0]["url"],"access":"programme_guidance","edition_status":"authorized_copy_required"},
+            {"id":"nbais-tahfeez","subject":"Tahfeez","url":SOURCES["nbais"][1]["url"],"access":"programme_guidance","edition_status":"authorized_copy_required"},
+            {"id":"nbais-science","subject":"Science stream","url":SOURCES["nbais"][1]["url"],"access":"programme_guidance","edition_status":"authorized_copy_required"},
+            {"id":"nbais-access","subject":"Syllabus access","url":SOURCES["nbais"][2]["url"],"access":"registration_guidance","edition_status":"authorized_copy_required"},
         ],
         "checked_on":"2026-12-28",
     }

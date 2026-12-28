@@ -285,7 +285,7 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
             self.assertEqual(len({item["code"] for item in row["topics"]}),row["topic_count"])
             self.assertTrue(all(1 <= item["page"] <= row["pdf_page_count"] and item["label"] and len(item["label"])<=160
                                 for item in row["topics"]))
-        self.assertTrue(all("topics" not in row for row in data["waec"]+data["neco"]))
+        self.assertTrue(all("topics" not in row for row in data["waec"]+data["neco"]+data["nbais"]))
         templates=self.get("syllabus/options/").data["templates"]
         self.assertEqual({row["subject"]:row["entries"] for row in templates},
                          {row["subject"]:row["topics"] for row in data["jamb"]})
@@ -294,11 +294,56 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         arabic=next(row for row in data["jamb"] if row["subject"]=="Arabic")
         self.assertEqual(arabic["access"],"subject_picker")
         self.assertEqual(arabic["url"],"https://ibass.jamb.gov.ng/e-syllabus")
-        self.assertFalse(any(row["access"]=="direct_pdf" for row in data["waec"]+data["neco"]))
+        self.assertFalse(any(row["access"]=="direct_pdf" for row in data["waec"]+data["neco"]+data["nbais"]))
+        self.assertEqual({row["subject"] for row in data["nbais"] if row["access"]=="programme_guidance"},
+                         {"SAISSCE","Tahfeez","Science stream"})
+        self.assertTrue(all(row["edition_status"]=="authorized_copy_required" for row in data["nbais"]))
         self.client.force_authenticate(self.student)
         self.assertEqual(self.get("my/sources/").data,data)
         self.assertIn(self.get("sources/").status_code,(403,404))
 
+
+    def test_nbais_objective_preparation_and_reference_security(self):
+        topic=Topic.objects.create(institution=self.school,subject=self.subject,name="NBAIS practice")
+        source="https://nbais.gov.ng/about"
+        for invalid in ("https://nbais.gov.ng.evil.test/", "https://nbais.gov.ng@evil.test/",
+                        "http://nbais.gov.ng/", "https://nbais.gov.ng:8443/", "https://ibass.jamb.gov.ng/"):
+            self.assertEqual(self.syllabus(topic,board="nbais",source_url=invalid).status_code,400)
+        version=self.syllabus(topic,board="nbais",source_url=source)
+        self.assertEqual(version.status_code,201,version.data)
+        self.assertEqual(self.post(f"syllabus/{version.data['id']}/activation/",{"active":True}).status_code,200)
+        p1,exam,options=self.mock("NBAIS local first paper",topic,board="nbais")
+        p2,_,_=self.mock("NBAIS local second paper",topic,board="nbais")
+        other,_,_=self.mock("JAMB paper",topic)
+        self.assertEqual(self.get("profiles/?board=nbais").data["count"],2)
+        self.assertEqual(self.post("programmes/",{"board":"nbais","title":"Local practice","profile_ids":[p1,other]}).status_code,400)
+        programme=self.post("programmes/",{"board":"nbais","title":"Local practice","profile_ids":[p1,p2]})
+        self.assertEqual(programme.status_code,201,programme.data)
+        self.assertFalse(any(row["board"]=="nbais" for row in self.get("formats/").data["formats"]))
+        data={"board":"nbais","subject":self.subject.pk,"edition":"Fixture only","paper_name":"Objective",
+              "source_url":source,"source_reference":"Fixture reference, not an official paper",
+              "questions":1,"minutes":20,"options":3,"confirmed_source":True}
+        self.assertEqual(self.post("formats/local/",{**data,"source_url":"https://evil.test/"}).status_code,400)
+        spec=self.post("formats/local/",data)
+        self.assertEqual(spec.status_code,201,spec.data)
+        self.assertTrue(spec.data["staff_reviewed"])
+        check=self.get(f"formats/check/?profile={p1}&reference={spec.data['id']}")
+        self.assertEqual(check.status_code,200,check.data)
+        self.assertTrue(check.data["known_fields_match"])
+        self.assertFalse(check.data["official_equivalence"])
+        publish_result(self.grade(exam,options).pk,actor=self.admin)
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.get("my/syllabuses/").data["count"],1)
+        self.assertEqual(self.get("my/?board=nbais").data["count"],2)
+        self.assertIn(self.get("formats/local/").status_code,(403,404))
+        self.other_school.plan="growth"
+        self.other_school.access_state="active"
+        self.other_school.capability_grants={"external_exam_readiness":True}
+        self.other_school.save()
+        self.client.force_authenticate(self.foreign)
+        self.assertEqual(self.get(f"syllabus/{version.data['id']}/entries/",self.other_school.pk).status_code,404)
+        self.assertEqual(self.get("profiles/?board=nbais",self.other_school.pk).data["count"],0)
+        self.assertEqual(self.get("formats/local/",self.other_school.pk).data["count"],0)
 
     def test_real_combined_utme_starts_one_180_question_attempt_and_preserves_subject_mapping(self):
         from datetime import timedelta

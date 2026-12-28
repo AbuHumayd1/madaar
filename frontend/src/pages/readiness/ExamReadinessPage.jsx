@@ -9,7 +9,7 @@ import ReadinessExtensions from './ReadinessExtensions.jsx'
 import './exam-readiness.css'
 
 const root = 'exam-readiness/'
-const boards = ['jamb', 'waec', 'neco']
+const boards = ['jamb', 'waec', 'neco', 'nbais']
 const query = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '' && v != null)).toString()
 const pct = value => value == null ? '—' : Number(value).toFixed(1) + '%'
 const fetchStaff = (path, signal) => staffApiFetch(path, {signal, cache:'no-store'})
@@ -105,7 +105,7 @@ function StaffPanel({t}) {
   function reset() {setPage(1);setSelected(null);setLearnerProfile(null)}
   function chooseView(v) {setView(v);setSubject('');reset()}
   return <section className="readiness-page exam-page">
-    <header className="exam-heading"><div><h1>{t('External Exam Readiness','الاستعداد للاختبارات الخارجية')}</h1><p>{t('Register approved practice tests and mocks for JAMB, WAEC or NECO preparation.','سجّل الاختبارات التدريبية المعتمدة للتحضير لاختبارات JAMB وWAEC وNECO.')}</p></div><Button as={Link} to="/app/exams/new" variant="outline">{t('Create assessment','إنشاء تقييم')}</Button></header>
+    <header className="exam-heading"><div><h1>{t('External Exam Readiness','الاستعداد للاختبارات الخارجية')}</h1><p>{t('Register approved practice tests and mocks for JAMB, WAEC, NECO or NBAIS preparation.','سجّل الاختبارات التدريبية المعتمدة للتحضير لاختبارات JAMB وWAEC وNECO وNBAIS.')}</p></div><Button as={Link} to="/app/exams/new" variant="outline">{t('Create assessment','إنشاء تقييم')}</Button></header>
     <div className="readiness-actions"><Button variant={view==='profiles'?'primary':'outline'} onClick={()=>chooseView('profiles')}>{t('Preparation catalogue','قائمة التدريبات')}</Button><Button variant={view==='catalogue'?'primary':'outline'} onClick={()=>chooseView('catalogue')}>{t('Register existing assessment','تسجيل تقييم موجود')}</Button></div>
     <section className="readiness-panel">
       {view==='profiles'&&<BoardFilter value={board} onChange={v=>{setBoard(v);reset()}} t={t}/>}
@@ -123,7 +123,7 @@ function StaffPanel({t}) {
     </section>
     <ReadinessExtensions staff={true} t={t}/>
     {learnerProfile&&<StaffLearners key={learnerProfile.id} profile={learnerProfile} t={t} close={()=>setLearnerProfile(null)}/>}
-    <p className="readiness-note">{t('Internal preparation evidence only. Scores are not official JAMB, WAEC or NECO marks, grades, or predictions.','أدلة تدريبية داخلية فقط. الدرجات ليست نتائج رسمية أو توقعات لاختبارات JAMB أو WAEC أو NECO.')}</p>
+    <p className="readiness-note">{t('Internal preparation evidence only. Scores are not official JAMB, WAEC, NECO or NBAIS marks, grades, or predictions.','أدلة تدريبية داخلية فقط. الدرجات ليست نتائج رسمية أو توقعات لاختبارات JAMB أو WAEC أو NECO أو NBAIS.')}</p>
   </section>
 }
 function TopicPanel({profile,t,close}) {

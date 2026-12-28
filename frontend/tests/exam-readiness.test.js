@@ -40,3 +40,11 @@ test('syllabus editor requires source confirmation and mocks retain ordered inde
   assert.ok(source.includes('row.complete&&'))
   assert.ok(source.includes('rel="noopener noreferrer"'))
 })
+
+test('NBAIS is selectable for staff and learners without claiming official formats',()=>{
+  const page=fs.readFileSync(new URL('../src/pages/readiness/ExamReadinessPage.jsx',import.meta.url),'utf8')
+  const extensions=fs.readFileSync(new URL('../src/pages/readiness/ReadinessExtensions.jsx',import.meta.url),'utf8')
+  assert.ok(page.includes("'nbais'"))
+  assert.ok(extensions.includes("'nbais'"))
+  assert.ok(extensions.includes('written and oral recitation assessments are not graded here'))
+})

@@ -8,6 +8,7 @@ class PreparationAssessment(models.Model):
         JAMB = "jamb", "JAMB"
         WAEC = "waec", "WAEC"
         NECO = "neco", "NECO"
+        NBAIS = "nbais", "NBAIS"
 
     class Purpose(models.TextChoices):
         PRACTICE = "practice", "Practice"
@@ -24,7 +25,7 @@ class PreparationAssessment(models.Model):
     class Meta:
         ordering = ("-created_at", "-pk")
         constraints = [
-            models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco")), name="readiness_valid_board"),
+            models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco", "nbais")), name="readiness_valid_board"),
             models.CheckConstraint(condition=models.Q(purpose__in=("practice", "mock")), name="readiness_valid_purpose"),
             models.CheckConstraint(condition=models.Q(target_percentage__isnull=True) | models.Q(target_percentage__gte=0, target_percentage__lte=100), name="readiness_target_bounds"),
         ]
@@ -50,7 +51,7 @@ class SyllabusVersion(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("institution", "subject", "board", "edition"), name="readiness_unique_syllabus_edition"),
             models.UniqueConstraint(fields=("institution", "subject", "board"), condition=models.Q(is_active=True), name="readiness_one_active_syllabus"),
-            models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco")), name="readiness_syllabus_board"),
+            models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco", "nbais")), name="readiness_syllabus_board"),
             models.CheckConstraint(condition=models.Q(target_percentage__gte=0, target_percentage__lte=100), name="readiness_syllabus_target"),
             models.CheckConstraint(condition=models.Q(minimum_questions__gte=1, minimum_questions__lte=100), name="readiness_min_evidence"),
             models.CheckConstraint(condition=(models.Q(outline_scope="local", expected_entries__isnull=True) | models.Q(outline_scope="reviewed_complete", expected_entries__isnull=False, expected_entries__gte=1, expected_entries__lte=500)), name="readiness_outline_scope"),
@@ -83,7 +84,7 @@ class MockProgramme(models.Model):
         ordering = ("-created_at", "-pk")
         constraints = [
             models.UniqueConstraint(fields=("institution", "board", "title"), name="readiness_unique_mock_programme"),
-            models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco")), name="readiness_programme_board"),
+            models.CheckConstraint(condition=models.Q(board__in=("jamb", "waec", "neco", "nbais")), name="readiness_programme_board"),
         ]
 
 
@@ -121,7 +122,7 @@ class ObjectivePaperSpecification(models.Model):
         ordering = ("-created_at","-pk")
         constraints = [
             models.UniqueConstraint(fields=("institution","subject","board","edition","paper_name"),name="readiness_unique_paper_spec"),
-            models.CheckConstraint(condition=models.Q(board__in=("jamb","waec","neco")),name="readiness_spec_board"),
+            models.CheckConstraint(condition=models.Q(board__in=("jamb","waec","neco","nbais")),name="readiness_spec_board"),
             models.CheckConstraint(condition=models.Q(questions__gte=1,questions__lte=1000,minutes__gte=1,minutes__lte=1440),name="readiness_spec_bounds"),
             models.CheckConstraint(condition=models.Q(options__isnull=True)|models.Q(options__gte=2,options__lte=20),name="readiness_spec_options"),
         ]

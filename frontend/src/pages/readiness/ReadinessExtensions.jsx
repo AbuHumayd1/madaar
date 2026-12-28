@@ -5,7 +5,7 @@ import { apiFetch, staffApiFetch } from '../../services/api.js'
 import { parseOutline } from './outlineImport.js'
 
 const root='exam-readiness/'
-const boards=['jamb','waec','neco']
+const boards=['jamb','waec','neco','nbais']
 const query=values=>new URLSearchParams(Object.entries(values).filter(([,v])=>v!==''&&v!=null)).toString()
 const pct=v=>v==null?'—':Number(v).toFixed(1)+'%'
 function useRead(path,revision,staff) {
@@ -264,6 +264,7 @@ function OfficialSyllabusPanel({staff,t}) {
     {board==='waec'&&<p>{t('The board provides subject syllabuses through candidate registration. The public reading list and subject rules are not full syllabuses.','توفر الجهة المناهج عبر تسجيل المرشحين. قائمة القراءة وقواعد المواد ليست مناهج كاملة.')}</p>}
     {board==='neco'&&<p>{t('The 2027 registration guide states that the syllabus is sold separately. Obtain the authorized copy for local mapping.','يوضح دليل تسجيل ٢٠٢٧ أن المنهج يباع بشكل منفصل. احصل على النسخة المصرح بها للربط المحلي.')}</p>}
     <ReadNotice state={state} t={t} retry={()=>setRev(v=>v+1)}/>
+    {board==='nbais'&&<p>{t('Obtain the applicable authorized syllabus and paper instructions from NBAIS. Objective practice only; written and oral recitation assessments are not graded here.','احصل على المنهج المعتمد وتعليمات الاختبار من الهيئة. التدريب هنا للأسئلة الموضوعية فقط؛ لا يشمل تصحيح الاختبارات الكتابية أو التلاوة الشفهية.')}</p>}
     {rows.map(row=><div key={row.id}><div className="readiness-row"><div><strong>{row.subject}</strong><small>{row.access==='direct_pdf'?t('Official PDF','ملف رسمي'):row.access==='subject_picker'?t('Official subject catalogue','دليل المواد الرسمي'):row.access==='reading_list'?t('Reading list','قائمة القراءة'):row.access==='paid_syllabus_guidance'?t('Syllabus purchase guidance','إرشادات شراء المنهج'):t('Board guidance','إرشادات الجهة')}</small>{row.topic_count!=null&&<small>{row.topic_count} {t('topics','موضوعات')}</small>}</div>
       <div className="readiness-actions">{row.topic_count!=null&&<Button variant="outline" aria-expanded={opened===row.id} onClick={()=>{setOpened(opened===row.id?null:row.id);setTopicSearch('')}}>{opened===row.id?t('Hide topics','إخفاء الموضوعات'):t('View topics','عرض الموضوعات')}</Button>}
       <Button as="a" variant="outline" href={row.url} target="_blank" rel="noopener noreferrer">{row.access==='direct_pdf'?t('Open PDF','افتح الملف'):row.access==='subject_picker'?t('Open catalogue','افتح الدليل'):t('Open reference','افتح المرجع')}</Button>
