@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from rest_framework.exceptions import ValidationError
 
+from .jamb_topic_index import index_metadata
+
 SOURCES = {
     "jamb": [
         {"label": "JAMB IBASS e-syllabus", "url": "https://ibass.jamb.gov.ng/e-syllabus", "kind": "portal"},
@@ -79,7 +81,7 @@ def resource_directory():
         "jamb": [
             {"id":f"jamb-subject-{index+1}","subject":name,"url":direct.get(label,catalogue),
              "access":"direct_pdf" if label in direct else "subject_picker",
-             "catalogue_url":catalogue,"edition_status":"confirm_applicable_edition"}
+             "catalogue_url":catalogue,"edition_status":"confirm_applicable_edition", **index_metadata(name)}
             for index,(name,label) in enumerate(JAMB_SUBJECTS)
         ],
         "waec": [

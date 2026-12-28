@@ -72,8 +72,8 @@ function SyllabusBuilder({t,close,refresh}) {
   function applyTemplate(){
     const template=templates.find(item=>item.id===templateId)
     if(!template)return
-    if(entries.some(e=>e.label||e.code||e.local_topic)&&!window.confirm(t('Replace the unsaved outline with this starter map?','استبدال المسودة بالخريطة الأولية؟')))return
-    setUrl(template.url);setReference(template.revision+' · '+template.subject+' · local starter outline, not complete');setEdition(template.subject+' · local starter v1');setConfirmed(false)
+    if(entries.some(e=>e.label||e.code||e.local_topic)&&!window.confirm(t('Replace the unsaved outline with this topic map?','استبدال المسودة بخريطة الموضوعات؟')))return
+    setUrl(template.url);setReference(template.revision+' · '+template.subject+' · local topic index; PDF page codes');setEdition(template.subject+' · IBASS index 2026-12-28');setConfirmed(false)
     setEntries(template.entries.map(e=>({...e,id:sequence.current++,local_topic:''})));setOutlinePage(1);resetReview()
   }
   function patch(id,key,value){setConfirmed(false);if(key!=='local_topic')resetReview();setEntries(items=>items.map(item=>item.id===id?{...item,[key]:value}:item))}
@@ -87,8 +87,8 @@ function SyllabusBuilder({t,close,refresh}) {
       <label>{t('Local target (%)','الهدف المحلي (%)')}<input className="form-control" required type="number" min="0" max="100" step=".01" value={target} onChange={e=>setTarget(e.target.value)} disabled={busy}/></label>
       <label>{t('Minimum valid question observations','أقل عدد من الأسئلة الصالحة')}<input className="form-control" required type="number" min="1" max="100" value={minimum} onChange={e=>setMinimum(e.target.value)} disabled={busy}/></label>
     </div>
-    {templates.length>0&&<div className="readiness-actions"><label>{t('Starter study map','خريطة دراسة أولية')}<select className="form-control" value={templateId} onChange={e=>setTemplateId(e.target.value)} disabled={busy}><option value="">{t('Choose a subject outline','اختر مخطط مادة')}</option>{templates.map(item=><option key={item.id} value={item.id}>{item.subject}</option>)}</select></label><Button variant="outline" disabled={busy||!templateId} onClick={applyTemplate}>{t('Use outline','استخدم المخطط')}</Button></div>}
-    {templates.length>0&&<small>{t('Reference-based summaries only. Check the official edition, add missing topics and map local topics before activation.','ملخصات مرجعية فقط. تحقق من الإصدار وأضف الموضوعات الناقصة واربط الموضوعات المحلية قبل التفعيل.')}</small>}
+    {templates.length>0&&<div className="readiness-actions"><label>{t('Source topic map','خريطة موضوعات المصدر')}<select className="form-control" value={templateId} onChange={e=>setTemplateId(e.target.value)} disabled={busy}><option value="">{t('Choose a subject outline','اختر مخطط مادة')}</option>{templates.map(item=><option key={item.id} value={item.id}>{item.subject}</option>)}</select></label><Button variant="outline" disabled={busy||!templateId} onClick={applyTemplate}>{t('Use outline','استخدم المخطط')}</Button></div>}
+    {templates.length>0&&<small>{t('Topic labels refer to PDF pages (P01 = page 1). Confirm the applicable edition and map local topics before activation.','تشير رموز الموضوعات إلى صفحات الملف. تحقق من الإصدار واربط الموضوعات المحلية قبل التفعيل.')}</small>}
     <label>{t('Official reference directory','دليل المراجع الرسمية')}<select className="form-control" value={sources.some(s=>s.url===url)?url:''} onChange={e=>{setUrl(e.target.value);resetReview()}} disabled={busy}><option value="">{t('Choose or enter official URL','اختر أو أدخل رابطًا رسميًا')}</option>{sources.map(s=><option key={s.url} value={s.url}>{s.label}</option>)}</select></label>
     <label>{t('Official HTTPS URL','الرابط الرسمي')}<input className="form-control" type="url" required maxLength={500} value={url} onChange={e=>{setUrl(e.target.value);setConfirmed(false)}} disabled={busy}/></label>
     {sources.filter(s=>s.url===url).map(s=><a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>)}
@@ -252,20 +252,28 @@ function ProgrammePanel({staff,t,available}) {
   </section>
 }
 function OfficialSyllabusPanel({staff,t}) {
-  const [board,setBoard]=useState('jamb'),[search,setSearch]=useState(''),[rev,setRev]=useState(0)
+  const [board,setBoard]=useState('jamb'),[search,setSearch]=useState(''),[rev,setRev]=useState(0),[opened,setOpened]=useState(null),[topicSearch,setTopicSearch]=useState('')
   const state=useRead(staff?'sources/':'my/sources/',rev,staff)
   const rows=(state.data?.[board]||[]).filter(row=>row.subject.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   return <section className="readiness-panel">
     <div className="readiness-heading"><h2>{t('Official syllabuses','المناهج الرسمية')}</h2></div>
-    <div className="readiness-grid"><Board value={board} change={v=>{setBoard(v);setSearch('')}} t={t}/>
+    <div className="readiness-grid"><Board value={board} change={v=>{setBoard(v);setSearch('');setOpened(null);setTopicSearch('')}} t={t}/>
       {board==='jamb'&&<label>{t('Find a subject','ابحث عن مادة')}<input type="search" className="form-control" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
     </div>
-    {board==='jamb'&&<p>{t('Open the board’s PDF or select the subject on IBASS. Confirm the applicable edition.','افتح ملف الجهة أو اختر المادة في IBASS وتحقق من الإصدار.')}</p>}
+    {board==='jamb'&&<p>{t('Study the indexed topics and open the official IBASS document for full objectives. Confirm the applicable edition.','راجع الموضوعات وافتح ملف IBASS للأهداف الكاملة وتحقق من الإصدار.')}</p>}
     {board==='waec'&&<p>{t('The board provides subject syllabuses through candidate registration. The public reading list and subject rules are not full syllabuses.','توفر الجهة المناهج عبر تسجيل المرشحين. قائمة القراءة وقواعد المواد ليست مناهج كاملة.')}</p>}
     {board==='neco'&&<p>{t('The 2027 registration guide states that the syllabus is sold separately. Obtain the authorized copy for local mapping.','يوضح دليل تسجيل ٢٠٢٧ أن المنهج يباع بشكل منفصل. احصل على النسخة المصرح بها للربط المحلي.')}</p>}
     <ReadNotice state={state} t={t} retry={()=>setRev(v=>v+1)}/>
-    {rows.map(row=><div className="readiness-row" key={row.id}><div><strong>{row.subject}</strong><small>{row.access==='direct_pdf'?t('Official PDF','ملف رسمي'):row.access==='subject_picker'?t('Official subject catalogue','دليل المواد الرسمي'):row.access==='reading_list'?t('Reading list','قائمة القراءة'):row.access==='paid_syllabus_guidance'?t('Syllabus purchase guidance','إرشادات شراء المنهج'):t('Board guidance','إرشادات الجهة')}</small></div>
+    {rows.map(row=><div key={row.id}><div className="readiness-row"><div><strong>{row.subject}</strong><small>{row.access==='direct_pdf'?t('Official PDF','ملف رسمي'):row.access==='subject_picker'?t('Official subject catalogue','دليل المواد الرسمي'):row.access==='reading_list'?t('Reading list','قائمة القراءة'):row.access==='paid_syllabus_guidance'?t('Syllabus purchase guidance','إرشادات شراء المنهج'):t('Board guidance','إرشادات الجهة')}</small>{row.topic_count!=null&&<small>{row.topic_count} {t('topics','موضوعات')}</small>}</div>
+      <div className="readiness-actions">{row.topic_count!=null&&<Button variant="outline" aria-expanded={opened===row.id} onClick={()=>{setOpened(opened===row.id?null:row.id);setTopicSearch('')}}>{opened===row.id?t('Hide topics','إخفاء الموضوعات'):t('View topics','عرض الموضوعات')}</Button>}
       <Button as="a" variant="outline" href={row.url} target="_blank" rel="noopener noreferrer">{row.access==='direct_pdf'?t('Open PDF','افتح الملف'):row.access==='subject_picker'?t('Open catalogue','افتح الدليل'):t('Open reference','افتح المرجع')}</Button>
+      </div></div>
+      {opened===row.id&&<section className="readiness-registration" aria-label={row.subject+' '+t('topic index','فهرس الموضوعات')}>
+        <p>{t('Local topic index · source retrieved','فهرس موضوعات محلي · تاريخ الوصول إلى المصدر')} {row.retrieved_on} · {row.pdf_page_count} {t('PDF pages','صفحات الملف')}</p>
+        <label>{t('Find a topic','ابحث عن موضوع')}<input type="search" className="form-control" value={topicSearch} onChange={e=>setTopicSearch(e.target.value)}/></label>
+        <ul>{(row.topics||[]).filter(item=>item.label.toLocaleLowerCase().includes(topicSearch.trim().toLocaleLowerCase())).map(item=><li key={item.code}>{item.label} <small>· {t('PDF page','صفحة الملف')} {item.page}</small></li>)}</ul>
+        <Button as="a" variant="outline" href={row.catalogue_url} target="_blank" rel="noopener noreferrer">{t('Open source catalogue','افتح دليل المصدر')}</Button>
+      </section>}
     </div>)}
     {state.data&&!rows.length&&<p>{t('No matching subjects.','لا توجد مواد مطابقة.')}</p>}
   </section>

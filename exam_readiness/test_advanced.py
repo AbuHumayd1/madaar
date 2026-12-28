@@ -150,8 +150,8 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         pa,_,_=self.mock("Paper A",topic)
         pb,_,_=self.mock("Paper B",topic)
         options=self.get("syllabus/options/").data
-        self.assertEqual(len(options["templates"]),15)
-        self.assertTrue(all(t["scope"]=="starter_outline" and t["entries"] for t in options["templates"]))
+        self.assertEqual(len(options["templates"]),25)
+        self.assertTrue(all(t["scope"]=="source_topic_index" and t["entries"] for t in options["templates"]))
         formats=self.get("formats/").data
         self.assertEqual((formats["utme"]["questions"],formats["utme"]["minutes"]),(180,120))
         self.assertIsNone(next(f for f in formats["formats"] if f["id"]=="waec-maths")["questions"])
@@ -276,6 +276,19 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertEqual(len(data["jamb"]),25)
         self.assertEqual(len({row["subject"] for row in data["jamb"]}),25)
         self.assertEqual(sum(row["access"]=="direct_pdf" for row in data["jamb"]),15)
+        self.assertEqual(sum(row["topic_count"] for row in data["jamb"]),761)
+        self.assertEqual(len({row["pdf_sha256"] for row in data["jamb"]}),25)
+        for row in data["jamb"]:
+            self.assertEqual(row["topic_scope"],"source_topic_index")
+            self.assertEqual(len(row["pdf_sha256"]),64)
+            self.assertEqual(row["topic_count"],len(row["topics"]))
+            self.assertEqual(len({item["code"] for item in row["topics"]}),row["topic_count"])
+            self.assertTrue(all(1 <= item["page"] <= row["pdf_page_count"] and item["label"] and len(item["label"])<=160
+                                for item in row["topics"]))
+        self.assertTrue(all("topics" not in row for row in data["waec"]+data["neco"]))
+        templates=self.get("syllabus/options/").data["templates"]
+        self.assertEqual({row["subject"]:row["entries"] for row in templates},
+                         {row["subject"]:row["topics"] for row in data["jamb"]})
         self.assertTrue(all(row["url"].startswith("https://ibass.jamb.gov.ng/") for row in data["jamb"]))
         self.assertTrue(all(row["edition_status"]=="confirm_applicable_edition" for row in data["jamb"]))
         arabic=next(row for row in data["jamb"] if row["subject"]=="Arabic")
