@@ -217,7 +217,7 @@ class StaffFormats(StaffView):
 
 class FormatInput(serializers.Serializer):
     profile = serializers.IntegerField(min_value=1)
-    format = serializers.CharField(max_length=50)
+    reference = serializers.CharField(max_length=50)
 
 
 class StaffFormatCheck(StaffView):
@@ -225,7 +225,7 @@ class StaffFormatCheck(StaffView):
         institution = self.institution(request)
         serializer = FormatInput(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        return Response(check_format(institution,serializer.validated_data["profile"],serializer.validated_data["format"]))
+        return Response(check_format(institution,serializer.validated_data["profile"],serializer.validated_data["reference"]))
 
 
 class StaffProgrammeFormat(StaffView):

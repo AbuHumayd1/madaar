@@ -92,7 +92,7 @@ def check_format(institution, profile_id, format_id):
     if format_id.startswith("local-") and format_id[6:].isdigit() and len(format_id[6:])<=18:
         spec=spec_data(get_object_or_404(specifications(institution),pk=int(format_id[6:])))
     if not spec:
-        raise ValidationError({"format":"Choose a verified reference."})
+        raise ValidationError({"reference":"Choose a verified reference."})
     profile = get_object_or_404(mock_profiles(institution).select_related("assessment__subject"),pk=profile_id,board=spec["board"])
     return check_paper(profile,spec)
 

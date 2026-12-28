@@ -155,7 +155,7 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         formats=self.get("formats/").data
         self.assertEqual((formats["utme"]["questions"],formats["utme"]["minutes"]),(180,120))
         self.assertIsNone(next(f for f in formats["formats"] if f["id"]=="waec-maths")["questions"])
-        response=self.get(f"formats/check/?profile={pa}&format=jamb-other")
+        response=self.get(f"formats/check/?profile={pa}&reference=jamb-other")
         self.assertEqual(response.status_code,200,response.data)
         self.assertEqual(response.data["actual_questions"],1)
         self.assertEqual(response.data["actual_minutes"],20)
@@ -163,7 +163,7 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertFalse(response.data["checks"]["options_match"])
         self.assertIsNone(response.data["checks"]["duration_matches"])
         self.assertFalse(response.data["official_equivalence"])
-        self.assertEqual(self.get(f"formats/check/?profile={pa}&format=waec-maths").status_code,404)
+        self.assertEqual(self.get(f"formats/check/?profile={pa}&reference=waec-maths").status_code,404)
         programme=self.post("programmes/",{"board":"jamb","title":"Local series","profile_ids":[pa,pb]}).data["id"]
         report=self.get(f"programmes/{programme}/format/").data
         self.assertFalse(report["checks"]["four_distinct_subjects"])
@@ -237,7 +237,7 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         sessions={row["id"]:row for row in data["sessions"]}
         self.assertEqual(sessions["neco-session-physics"]["minutes"],180)
         self.assertIsNone(sessions["neco-session-physics"]["objective_minutes"])
-        response=self.get(f"formats/check/?profile={profile}&format=jamb-sitting")
+        response=self.get(f"formats/check/?profile={profile}&reference=jamb-sitting")
         self.assertEqual(response.status_code,200,response.data)
         self.assertFalse(response.data["checks"]["combined_exam"])
         self.assertFalse(response.data["single_timer"])
@@ -260,7 +260,7 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.assertTrue(response.data["staff_reviewed"])
         self.assertEqual(self.post(path,data).status_code,400)
         spec=response.data["id"]
-        check=self.get(f"formats/check/?profile={profile}&format={spec}")
+        check=self.get(f"formats/check/?profile={profile}&reference={spec}")
         self.assertEqual(check.status_code,200,check.data)
         self.assertTrue(check.data["known_fields_match"])
         self.assertFalse(check.data["official_equivalence"])
