@@ -12,6 +12,7 @@ class InspectionOptionSerializer(serializers.ModelSerializer):
 
 class InspectionQuestionSerializer(serializers.ModelSerializer):
     options = InspectionOptionSerializer(many=True, read_only=True)
+    subject_name = serializers.CharField(source="subject.name", read_only=True)
     topic_name = serializers.CharField(source="topic.name", read_only=True, default=None)
     media = serializers.SerializerMethodField()
 
@@ -21,7 +22,7 @@ class InspectionQuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ("id", "text", "question_type", "marks", "options", "media", "explanation", "topic", "topic_name", "difficulty", "status")
+        fields = ("id", "text", "question_type", "marks", "options", "media", "explanation", "topic", "topic_name", "subject_name", "difficulty", "status")
         read_only_fields = fields
 
 

@@ -111,3 +111,12 @@ test('inline subject creation, cancellation and refresh preserve the whole unsav
   assert.equal(f.calls[0].options.body.title,'DIC 26')
   assert.equal(f.calls[0].options.body.randomize_questions,true)
 }))
+
+test('a combined exam needs neither a subject nor a manually entered name', async () => controller(async (f, draw) => {
+  draw().find(n=>n.type?.name==='DeliveryChoice').props.onChoose('quick_exam')
+  await draw().find(n=>n.type==='form').props.onSubmit({preventDefault(){}})
+  assert.equal(f.calls.length,1)
+  assert.equal(f.calls[0].options.body.is_combined,true)
+  assert.ok(!('subject' in f.calls[0].options.body))
+  assert.ok(!('title' in f.calls[0].options.body))
+}))

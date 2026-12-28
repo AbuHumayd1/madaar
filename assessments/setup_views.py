@@ -16,7 +16,7 @@ from .views import OwnerPagination
 from .serializers import AssessmentQuestionSerializer
 from .owner_serializers import QuestionInspectionSerializer
 from .assessment_events import audit_assessment
-from .eligibility import eligible_subject_questions, question_document_order, institution_candidates
+from .eligibility import eligible_exam_questions, eligible_subject_questions, question_document_order, institution_candidates
 
 
 class SetupView(WorkspaceAccessMixin, APIView):
@@ -131,6 +131,7 @@ class QuestionBatchInput(serializers.Serializer):
     questions = serializers.ListField(child=serializers.IntegerField(min_value=1), allow_empty=False, max_length=1000, required=False)
     select_all = serializers.BooleanField(default=False)
     search = serializers.CharField(max_length=200, allow_blank=True, default="")
+    subject = serializers.IntegerField(min_value=1, required=False)
     expected_count = serializers.IntegerField(min_value=0, max_value=1000, required=False)
 
     def validate(self, attrs):
@@ -139,7 +140,7 @@ class QuestionBatchInput(serializers.Serializer):
         if attrs["select_all"]:
             if "questions" in attrs:
                 raise ValidationError({"questions": "Choose either Select all or explicit questions."})
-        elif not attrs.get("questions") or attrs["search"] or "expected_count" in attrs:
+        elif not attrs.get("questions") or attrs["search"] or "expected_count" in attrs or "subject" in attrs:
             raise ValidationError({"questions": "Select questions or use Select all with a search."})
         return attrs
 
@@ -152,7 +153,9 @@ class AssessmentQuestionBatchView(SetupView):
         serializer.is_valid(raise_exception=True)
         attached = set(exam.assessment_questions.values_list("question_id", flat=True))
         selection = serializer.validated_data
-        eligible = eligible_subject_questions(exam.institution, exam.subject, selection["search"])
+        if "subject" in selection and not exam.is_combined:
+            raise ValidationError({"subject": "Only combined exams support a subject filter."})
+        eligible = eligible_exam_questions(exam, request.user, selection["search"], selection.get("subject"))
         if selection["select_all"]:
             questions = list(eligible.exclude(pk__in=attached).order_by("pk")[:1001])
             if len(questions) > 1000:
@@ -170,7 +173,7 @@ class AssessmentQuestionBatchView(SetupView):
         for question in questions:
             order += 1
             question_id = question.pk
-            item = AssessmentQuestionSerializer(data={"question": question_id, "order": order, "marks": str(question.marks)}, context={"assessment": exam})
+            item = AssessmentQuestionSerializer(data={"question": question_id, "order": order, "marks": str(question.marks)}, context={"assessment": exam, "request": request})
             item.is_valid(raise_exception=True)
             row = item.save(assessment=exam)
             audit_assessment(row, request.user, "assessment_question_attached", question_id=question_id)
@@ -208,7 +211,7 @@ class AssessmentQuestionRemoveView(SetupView):
     def get(self, request, assessment_pk):
         exam = self.assessment(request, assessment_pk)
         search = request.query_params.get("search", "").strip()[:200]
-        rows = self.matching(exam, search).select_related("question__topic").prefetch_related("question__options", "question__media")
+        rows = self.matching(exam, search).select_related("question__topic", "question__subject").prefetch_related("question__options", "question__media")
         pagination = OwnerPagination()
         page = pagination.paginate_queryset(rows, request, view=self)
         return pagination.get_paginated_response(QuestionInspectionSerializer(page, many=True).data)

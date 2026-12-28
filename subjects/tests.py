@@ -96,6 +96,15 @@ class SubjectAPITests(APITestCase):
         response = self.client.patch(f'/api/v1/subjects/{second.pk}/', {'is_active': False}, format='json')
         self.assertEqual(response.status_code, 200, response.data)
 
+    def test_name_only_creation_assigns_unique_internal_codes(self):
+        self.client.force_authenticate(self.user)
+        results = [self.client.post('/api/v1/subjects/', {'institution': self.a.pk, 'name': name}, format='json')
+                   for name in ('Combined studies', 'General knowledge')]
+        for response in results:
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertTrue(response.data['code'].startswith('SUB-'))
+        self.assertNotEqual(results[0].data['code'], results[1].data['code'])
+
     def test_creation_and_duplicate_code_return_normal_validation(self):
         fields = {'institution': self.a.pk, 'name': 'Test subject', 'code': 'CODE'}
         created = self.client.post('/api/v1/subjects/', fields, format='json')

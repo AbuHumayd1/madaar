@@ -1,4 +1,6 @@
 import re
+from uuid import uuid4
+from django.utils import timezone
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -73,8 +75,13 @@ class AssessmentQuestionSerializer(serializers.ModelSerializer):
         if assessment and question:
             if question.institution_id != assessment.institution_id:
                 raise serializers.ValidationError({"question": "Question must belong to the assessment institution."})
-            if question.subject_id != assessment.subject_id:
+            if not assessment.is_combined and question.subject_id != assessment.subject_id:
                 raise serializers.ValidationError({"question": "Question must belong to the assessment subject."})
+            request = self.context.get("request")
+            if assessment.is_combined and request:
+                from subjects.access import visible_subjects
+                if not visible_subjects(request.user, assessment.institution).filter(pk=question.subject_id).exists():
+                    raise serializers.ValidationError({"question": "Choose a question from a subject you can access."})
             pinned = self.instance and self.instance.question_id == question.pk
             if not question.is_deliverable_revision or (not pinned and (
                     question.status != Question.Status.APPROVED or not question.available_for_new_assessments)):
@@ -95,7 +102,10 @@ class AssessmentQuestionSerializer(serializers.ModelSerializer):
 
 
 class AssessmentSerializer(serializers.ModelSerializer):
-    subject_name = serializers.CharField(source="subject.name", read_only=True)
+    subject_name = serializers.SerializerMethodField()
+
+    def get_subject_name(self, obj):
+        return "Combined exam" if obj.is_combined else obj.subject.name
     group_name = serializers.CharField(source="group.name", read_only=True, default=None)
     question_count = serializers.SerializerMethodField()
     quick_access_configured = serializers.SerializerMethodField()
@@ -103,7 +113,8 @@ class AssessmentSerializer(serializers.ModelSerializer):
     delivery_mode = serializers.ChoiceField(choices=("quick_exam", "account_login"), required=False)
     eligibility_strategy = serializers.SerializerMethodField()
     institution = serializers.PrimaryKeyRelatedField(read_only=True)
-    subject = serializers.PrimaryKeyRelatedField(queryset=Subject.objects.none())
+    title = serializers.CharField(max_length=200, required=False)
+    subject = serializers.PrimaryKeyRelatedField(queryset=Subject.objects.none(), required=False, allow_null=True)
     group = serializers.PrimaryKeyRelatedField(queryset=Group.objects.none(), required=False, allow_null=True)
     total_marks = serializers.DecimalField(max_digits=9, decimal_places=2, read_only=True)
     status = serializers.ChoiceField(choices=Assessment.Status.choices, read_only=True)
@@ -117,7 +128,7 @@ class AssessmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Assessment
         fields = (
-            "id", "institution", "title", "description", "assessment_type", "subject", "group",
+            "id", "institution", "title", "description", "assessment_type", "subject", "is_combined", "group",
             "duration_minutes", "total_marks", "pass_mark", "start_at", "end_at", "attempt_limit",
             "resume_allowed",
             "randomize_questions", "randomize_options", "security_level", "result_visibility",
@@ -165,6 +176,19 @@ class AssessmentSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         institution = self.context.get("institution") or getattr(self.instance, "institution", None)
         subject = attrs.get("subject", getattr(self.instance, "subject", None))
+        combined = attrs.get("is_combined", getattr(self.instance, "is_combined", False))
+        if self.instance:
+            if combined != self.instance.is_combined or (combined and subject != self.instance.subject):
+                raise serializers.ValidationError({"subject": "The exam type and combined intake are fixed at creation."})
+        elif combined:
+            if subject is not None:
+                raise serializers.ValidationError({"subject": "A combined exam does not require a subject."})
+            attrs.pop("subject", None)
+        elif subject is None:
+            raise serializers.ValidationError({"subject": "Select a subject or choose a combined exam."})
+        if not self.instance and "title" not in attrs:
+            name = "Combined exam" if combined else subject.name
+            attrs["title"] = f"{name[:150]} · {timezone.localdate():%d %b %Y} · {uuid4().hex[:6]}"
         group = attrs.get("group", getattr(self.instance, "group", None))
         if institution and subject and subject.institution_id != institution.pk:
             raise serializers.ValidationError({"subject": "Subject must belong to the selected institution."})
@@ -221,10 +245,16 @@ class AssessmentSerializer(serializers.ModelSerializer):
             specs = [{"question": row["question"], "order": row["order"], "marks": row["marks"]} for row in question_data]
         else:
             specs = []
-        if institution and subject:
+        if combined and question_data is not None:
+            from subjects.access import visible_subjects
+            allowed = set(visible_subjects(self.context["request"].user, institution).values_list("pk", flat=True))
+            if any(spec["question"].subject_id not in allowed for spec in specs):
+                raise serializers.ValidationError({"questions": "Choose questions from subjects you can access."})
+        if institution and (subject or combined):
             candidate = self.instance or Assessment(institution=institution, created_by=self.context["request"].user)
             candidate.institution = institution
             candidate.subject = subject
+            candidate.is_combined = combined
             candidate.group = group
             candidate.title = attrs.get("title", getattr(candidate, "title", ""))
             candidate.duration_minutes = duration
@@ -241,6 +271,15 @@ class AssessmentSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         questions = validated_data.pop("assessment_questions", [])
+        if validated_data.get("is_combined"):
+            from institutions.models import Institution
+            institution = Institution.objects.select_for_update().get(pk=self.context["institution"].pk)
+            # The exam intake is a tenant-owned subject for the existing reviewed
+            # Word-import pipeline; staff never need to create it manually.
+            suffix = uuid4().hex
+            validated_data["subject"] = Subject.objects.create(
+                institution=institution, code=f"EXAM-{suffix}",
+                name=f"{validated_data['title'][:130]} · uploads · {suffix[:8]}")
         assessment = Assessment.objects.create(
             **validated_data, institution=self.context["institution"],
             created_by=self.context["request"].user, status=Assessment.Status.DRAFT,

@@ -56,6 +56,7 @@ class Assessment(models.Model):
     description = models.TextField(blank=True)
     assessment_type = models.CharField(max_length=32, choices=Type.choices)
     subject = models.ForeignKey("subjects.Subject", on_delete=models.PROTECT, related_name="assessments")
+    is_combined = models.BooleanField(default=False)
     group = models.ForeignKey("groups.Group", null=True, blank=True, on_delete=models.SET_NULL, related_name="assessments")
     duration_minutes = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     pass_mark = models.DecimalField(max_digits=9, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(Decimal("0.00"))])
@@ -168,6 +169,10 @@ class Assessment(models.Model):
         if not original and self.status != self.Status.DRAFT:
             raise ValidationError('Create a draft, attach its revisions, then approve the assessment.')
         if original:
+            if original.is_combined != self.is_combined:
+                raise ValidationError({"is_combined": "Exam type is fixed at creation."})
+            if original.is_combined and original.subject_id != self.subject_id:
+                raise ValidationError({"subject": "The combined exam intake cannot be changed."})
             from attempts.models import Attempt
             protected = ('institution_id', 'title', 'description', 'assessment_type', 'subject_id', 'group_id',
                 'duration_minutes', 'pass_mark', 'start_at', 'end_at', 'attempt_limit', 'resume_allowed',
@@ -207,9 +212,9 @@ class Assessment(models.Model):
             errors["title"] = "Title is required."
         if not self.institution_id:
             errors["institution"] = "An institution is required."
-        if not self.subject_id:
+        if not self.subject_id and not self.is_combined:
             errors["subject"] = "A subject is required."
-        elif self.institution_id and self.subject.institution_id != self.institution_id:
+        elif self.subject_id and self.institution_id and self.subject.institution_id != self.institution_id:
             errors["subject"] = "The subject must belong to the assessment institution."
         if self.duration_minutes is None or self.duration_minutes < 1:
             errors["duration_minutes"] = "Duration must be a positive number of minutes."
@@ -253,7 +258,7 @@ class Assessment(models.Model):
             seen_orders.add(order)
             if question.institution_id != self.institution_id:
                 errors["questions"] = f"Question {question.pk} belongs to another institution."
-            if self.subject_id and question.subject_id != self.subject_id:
+            if not self.is_combined and self.subject_id and question.subject_id != self.subject_id:
                 errors["questions"] = f"Question {question.pk} belongs to another subject."
             if not question.is_deliverable_revision:
                 errors["questions"] = f"Question {question.pk} is not an approved immutable revision."
@@ -341,7 +346,7 @@ class AssessmentQuestion(models.Model):
             question = self.question
             if assessment.institution_id != question.institution_id:
                 errors["question"] = "The question must belong to the assessment institution."
-            elif assessment.subject_id != question.subject_id:
+            elif not assessment.is_combined and assessment.subject_id != question.subject_id:
                 errors["question"] = "The question must belong to the assessment subject."
             elif not question.is_deliverable_revision:
                 errors["question"] = "Only approved immutable revisions may be attached."

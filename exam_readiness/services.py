@@ -130,8 +130,7 @@ def topic_evidence(results, institution):
     return ResultQuestion.objects.filter(result__in=results,
         attempt_question__attempt_id=F("result__attempt_id"),
         attempt_question__question__institution=institution,
-        attempt_question__question__subject_id=F("result__assessment__subject_id"),
-    ).filter(Q(attempt_question__question__topic__isnull=True) |
+    ).filter(Q(result__assessment__is_combined=True) | Q(attempt_question__question__subject_id=F("result__assessment__subject_id"))).filter(Q(attempt_question__question__subject__institution=institution)).filter(Q(attempt_question__question__topic__isnull=True) |
              Q(attempt_question__question__topic__institution=institution)).order_by().values(
         "attempt_question__question__topic_id", "attempt_question__question__topic__name").annotate(
         exposures=Count("pk"), correct=Count("pk", filter=Q(status=ResultQuestion.Status.CORRECT)),

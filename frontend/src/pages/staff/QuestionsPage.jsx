@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useWorkspace } from '../../context/WorkspaceContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { questionWorkflowCopy, QuestionWorkflowControls, QuestionSelection, QuestionWorkflowToolbar, useQuestionWorkflow } from './QuestionWorkflow.jsx'
@@ -173,14 +173,14 @@ export function SubjectSelector({ preview, subjects, t, busy, onChange }) {
     onChange={event => onChange({metadata:{...preview.metadata, subject:event.target.value === '' ? null : Number(event.target.value), topic:null}})}>
     <option value="">{t('Select a subject')}</option>
     {subjectId !== null && !listed && <option value={String(subjectId)}>{preview.subject_name || t('Selected subject is unavailable.')}</option>}
-    {subjects.map(subject => <option key={subject.id} value={String(subject.id)}>{subject.name}{subject.code ? ` (${subject.code})` : ''}</option>)}
+    {subjects.map(subject => <option key={subject.id} value={String(subject.id)}>{subject.name}{subject.code && !/^(EXAM|SUB)-[a-f0-9]{32}$/i.test(subject.code) ? ` (${subject.code})` : ''}</option>)}
   </select></label>
 }
 
 export async function createImportSubject({ preview, institutionId, fields, signal, onCreated, fetch = staffApiFetch }) {
   const checkActive = () => { if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError') }
   checkActive()
-  const subject = await fetch('subjects/', {method:'POST', body:{institution:institutionId,name:fields.name,code:fields.code},signal})
+  const subject = await fetch('subjects/', {method:'POST', body:{institution:institutionId,name:fields.name,...(fields.code?{code:fields.code}:{})},signal})
   checkActive()
   onCreated?.(subject)
   try {
@@ -199,7 +199,7 @@ export function subjectCreationError(failure, t) {
 }
 
 export function CreateSubjectForm({ t, busy, onCreate, onCancel }) {
-  const [fields,setFields] = useState({name:'',code:''})
+  const [fields,setFields] = useState({name:''})
   const [error,setError] = useState(''), [created,setCreated] = useState(false)
   async function submit(event) {
     event.preventDefault();setError('')
@@ -212,7 +212,7 @@ export function CreateSubjectForm({ t, busy, onCreate, onCancel }) {
   return <form className="import-upload import-subject-create" aria-label={t('Create new subject')} onSubmit={submit}>
     <h3>{t('Create new subject')}</h3>{error && <p role="alert">{error}</p>}
     <fieldset disabled={busy || created}><label>{t('Subject name')}<input required maxLength={160} dir="auto" value={fields.name} onChange={e => setFields({...fields,name:e.target.value})} /></label>
-      <label>{t('Subject code')}<input required maxLength={64} dir="auto" value={fields.code} onChange={e => setFields({...fields,code:e.target.value})} /></label></fieldset>
+      </fieldset>
     <div className="import-actions"><button disabled={busy || created}>{t('Create & Select')}</button><button type="button" disabled={busy} onClick={onCancel}>{t('Cancel')}</button></div>
   </form>
 }
@@ -375,6 +375,11 @@ export function ImportSuccess({count,label = text => text}) {
 export default function QuestionsPage() {
   const { sessionId } = useParams(), navigate = useNavigate()
   const location = useLocation()
+  const importContext = new URLSearchParams(location.search)
+  const returnExam = /^\d+$/.test(importContext.get('exam') || '') ? importContext.get('exam') : null
+  const preferredSubject = returnExam && /^\d+$/.test(importContext.get('subject') || '') ? importContext.get('subject') : ''
+  const contextQuery = returnExam ? '?' + new URLSearchParams({exam:returnExam,subject:preferredSubject}).toString() : ''
+  const withContext = path => path + contextQuery
   const { currentWorkspace, currentRole } = useWorkspace()
   const { user } = useAuth()
   const { t, direction, label } = useCopy()
@@ -387,7 +392,7 @@ export default function QuestionsPage() {
   useEffect(() => () => subjectRequest.current?.abort(),[institutionId,sessionId])
   const [kind, setKind] = useState(null), [preview, setPreview] = useState(null), [busy,setBusy] = useState(false)
   const [error,setError] = useState(''), [success,setSuccess] = useState(null), [questions,setQuestions] = useState(null), [subjects,setSubjects] = useState([]), [revision,setRevision] = useState(0), [recent,setRecent] = useState([]), [loadingSession,setLoadingSession] = useState(!!sessionId)
-  useEffect(() => {setSuccess(null);setKind(null)},[institutionId])
+  useEffect(() => {setSuccess(null);setKind(!sessionId && importContext.get('upload')==='word' && returnExam ? 'docx' : null)},[institutionId])
   useEffect(() => {
     const controller = new AbortController()
     setSubjects([]);setRecent([]);setQuestions(null);setError('')
@@ -397,7 +402,7 @@ export default function QuestionsPage() {
   useEffect(() => {
     const controller = new AbortController()
     setPreview(null);setError(location.state?.processingError || '');setLoadingSession(!!sessionId)
-    if (location.state?.processingError) navigate(location.pathname,{replace:true,state:null})
+    if (location.state?.processingError) navigate(location.pathname+location.search,{replace:true,state:null})
     if (sessionId) setSuccess(null)
     if (sessionId) staffApiFetch(`questions/import/docx/${sessionId}/`,{signal:controller.signal})
       .then(data => {if(controller.signal.aborted)return;if (data.status === 'completed') returnToBank(data);else setPreview(data)})
@@ -405,7 +410,7 @@ export default function QuestionsPage() {
       .finally(() => {if(!controller.signal.aborted)setLoadingSession(false)})
     return () => controller.abort()
   },[sessionId,institutionId,revision])
-  function returnToBank(receipt = null) { navigate('/app/questions');setKind(null);setPreview(null);setSuccess(receipt?.imported_count != null ? receipt : null);setRevision(v=>v+1) }
+  function returnToBank(receipt = null) { navigate(withContext('/app/questions'));setKind(null);setPreview(null);setSuccess(receipt?.imported_count != null ? receipt : null);setRevision(v=>v+1) }
   async function run(action) {
     setBusy(true);setError('')
     try {await action()} catch(e) {if(e.name!=='AbortError')setError(importError(e,t))} finally {setBusy(false)}
@@ -420,9 +425,9 @@ export default function QuestionsPage() {
         return
       }
       try {
-        await processWordImport({formData:data,subjects,institutionId,signal:controller.signal,onReview:navigate})
+        await processWordImport({formData:data,subjects,institutionId,signal:controller.signal,onReview:(path,options)=>navigate(withContext(path),options)})
       } catch (error) {
-        if (error.preview && !controller.signal.aborted) navigate(`/app/questions/import/word/${error.preview.import_session_id}`,{state:{processingError:t('Questions processed, but the answer key could not be added. Add it below to continue.') + ' ' + importError(error,t)}})
+        if (error.preview && !controller.signal.aborted) navigate(withContext(`/app/questions/import/word/${error.preview.import_session_id}`),{state:{processingError:t('Questions processed, but the answer key could not be added. Add it below to continue.') + ' ' + importError(error,t)}})
         else throw error
       }
     })
@@ -457,15 +462,15 @@ export default function QuestionsPage() {
     const controller = new AbortController();processRequest.current?.abort();processRequest.current=controller
     return run(() => confirmImportToBank({preview,institutionId,signal:controller.signal,onComplete:returnToBank}))
   }
-  return <div className="question-bank" dir={direction}><h1>{t('Questions')}</h1>{error && <div role="alert">{error}<button onClick={() => setRevision(v=>v+1)}>{t('Retry')}</button></div>}
+  return <div className="question-bank" dir={direction}><h1>{t('Questions')}</h1>{returnExam && <Link className="work-action-link" to={'/app/exams/'+returnExam+'?section=questions'}>{label('Return to exam','العودة إلى الاختبار')}</Link>}{error && <div role="alert">{error}<button onClick={() => setRevision(v=>v+1)}>{t('Retry')}</button></div>}
     {!sessionId && success && <ImportSuccess count={success.imported_count} label={label}/>}
     {sessionId && <button onClick={returnToBank}>{t('Return to Question Bank')}</button>}
     {loadingSession ? <p role="status">{t('Loading…')}</p> : sessionId && !preview ? <p>{t(error ? 'Retry' : 'Loading…')}</p> : preview ? <ImportReview key={`${institutionId}:${preview.import_session_id}`} preview={preview} t={t} busy={busy} subjects={subjects} onCreateSubject={createSubject} onDelete={deleteImport} onKeyRemove={()=>updateKey(signal=>manageImportAction(preview,'remove_key',{signal,t}))} onKeyUpload={(file,options)=>updateKey(signal=>uploadAnswerKey(preview,file,{...options,signal}))} onKeySave={(entry,changes)=>updateKey(signal=>saveAnswerMatch(preview,entry,changes,{signal}))} onTemplate={()=>updateKey(signal=>downloadAnswerTemplate(preview,{signal}),false)} onClassify={(block,classification)=>updateKey(signal=>classifyImportBlock(preview,block,classification,{signal}))} onChange={review} onConfirm={confirm} onCancel={returnToBank} /> : <>
       <div className="import-actions"><strong>{t('Import Questions')}</strong><button onClick={() => setKind('csv')}>{t('CSV')}</button><button onClick={() => setKind('docx')}>{t('Word document')}</button></div>
       {questions !== null && subjects.length === 0 && <SubjectEmptyState t={t} />}
-      {kind === 'docx' && <WordImportForm subjects={subjects} t={t} busy={busy} onSubmit={upload} onCancel={() => setKind(null)}/>}
+      {kind === 'docx' && <WordImportForm preferredSubject={preferredSubject} subjects={subjects} t={t} busy={busy} onSubmit={upload} onCancel={() => setKind(null)}/>}
       {kind === 'csv' && <form className="import-upload" onSubmit={upload}><label>{t('CSV')}<input required name="file" type="file" accept=".csv" disabled={busy}/></label><button disabled={busy}>{t(busy?'Processing…':'Upload')}</button><button type="button" disabled={busy} onClick={() => setKind(null)}>{t('Cancel')}</button></form>}
       {questions===null ? <p>{t('Loading\u2026')}</p> : <QuestionBank key={`${institutionId}:${currentRole}:${user?.id}`} questions={questions} subjects={subjects} t={t} importedIds={success?.created_question_ids || []} context={{role:currentRole,userId:user?.id,institutionId,workspaceMode:currentWorkspace.institution.workspace_mode}} onRefresh={async signal=>{const refreshed=await loadBankQuestions(institutionId,signal);if(!signal?.aborted)setQuestions(refreshed)}}/>}
-      <ImportCards imports={recent} t={t} busy={busy} onContinue={id=>navigate(`/app/questions/import/word/${id}`)} onDelete={deleteImport}/>
+      <ImportCards imports={recent} t={t} busy={busy} onContinue={id=>navigate(withContext(`/app/questions/import/word/${id}`))} onDelete={deleteImport}/>
     </>}{busy && preview && <p role="status">{t('Processing…')}</p>}</div>
 }

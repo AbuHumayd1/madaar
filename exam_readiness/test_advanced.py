@@ -285,3 +285,56 @@ class AdvancedReadinessTests(ResultFixtureMixin, APITestCase):
         self.client.force_authenticate(self.student)
         self.assertEqual(self.get("my/sources/").data,data)
         self.assertIn(self.get("sources/").status_code,(403,404))
+
+
+    def test_real_combined_utme_starts_one_180_question_attempt_and_preserves_subject_mapping(self):
+        from datetime import timedelta
+        from attempts.services import start_attempt
+        from attempts.models import AttemptQuestion
+        from subjects.models import Subject
+
+        intake = Subject.objects.create(institution=self.school, name="UTME upload intake", code="UTME-IN")
+        english = Subject.objects.create(institution=self.school, name="Use of English", code="UTME-ENG")
+        physics = Subject.objects.create(institution=self.school, name="Physics", code="UTME-PHY")
+        chemistry = Subject.objects.create(institution=self.school, name="Chemistry", code="UTME-CHEM")
+        topic = Topic.objects.create(institution=self.school, subject=self.subject, name="UTME algebra")
+        exam = Assessment.objects.create(institution=self.school, subject=intake, is_combined=True,
+            group=self.group, title="UTME full sitting", assessment_type=Assessment.Type.MOCK_EXAM,
+            duration_minutes=120, pass_mark=Decimal("1.00"), created_by=self.admin,
+            result_visibility=Assessment.ResultVisibility.AFTER_SUBMISSION)
+        position = 0
+        for subject, count in ((english, 60), (self.subject, 40), (physics, 40), (chemistry, 40)):
+            for index in range(count):
+                position += 1
+                question = Question.objects.create(institution=self.school, subject=subject,
+                    topic=topic if subject == self.subject else None, question_type=Question.Type.MULTIPLE_CHOICE,
+                    text=f"Fixture {subject.name} {index+1}", created_by=self.admin)
+                for option in range(1, 5):
+                    QuestionOption.objects.create(question=question, text=f"Option {option}", order=option, is_correct=option==1)
+                question.status=Question.Status.APPROVED
+                question.save(update_fields=["status"])
+                AssessmentQuestion.objects.create(assessment=exam, question=question, order=position, marks=Decimal("1.00"))
+        exam.status=Assessment.Status.APPROVED
+        exam.save()
+        profile=self.register(assessment=exam.pk, board="jamb", purpose="mock")
+        self.assertEqual(profile.status_code,201,profile.data)
+        check=self.get(f"formats/check/?profile={profile.data['id']}&reference=jamb-sitting")
+        self.assertEqual(check.status_code,200,check.data)
+        self.assertTrue(check.data["known_fields_match"],check.data)
+        self.assertTrue(check.data["single_timer"])
+        self.assertFalse(check.data["official_equivalence"])
+        version=self.syllabus(topic).data["id"]
+        self.assertEqual(self.post(f"syllabus/{version}/activation/",{"active":True}).status_code,200)
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.get("my/syllabuses/").data["count"],1)
+        attempt,created=start_attempt(self.student,exam.pk,institution_id=self.school.pk)
+        self.assertTrue(created)
+        self.assertEqual(attempt.expires_at-attempt.started_at,timedelta(minutes=120))
+        rows=AttemptQuestion.objects.filter(attempt=attempt)
+        self.assertEqual(rows.count(),180)
+        self.assertEqual(rows.filter(question__subject=english).count(),60)
+        self.assertEqual(rows.filter(question__subject=self.subject).count(),40)
+        resumed,created=start_attempt(self.student,exam.pk,institution_id=self.school.pk)
+        self.assertFalse(created)
+        self.assertEqual(resumed.pk,attempt.pk)
+        self.assertEqual(resumed.expires_at,attempt.expires_at)

@@ -129,7 +129,7 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
         instance.delete()
 
     def paper(self, assessment):
-        return assessment.assessment_questions.select_related("question__topic").prefetch_related("question__options", "question__media").order_by("order", "id")
+        return assessment.assessment_questions.select_related("question__topic", "question__subject").prefetch_related("question__options", "question__media").order_by("order", "id")
 
     @action(detail=True, methods=["get"], url_path="question-inspection")
     def question_inspection(self, request, pk=None):
@@ -161,28 +161,41 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"], url_path="question-options")
     def question_options(self, request):
-        from subjects.models import Subject
-        from questions.models import Question
-        subject = request.query_params.get("subject", "")
-        if not subject.isdecimal() or int(subject) < 1:
-            raise ValidationError({"subject": "Select a valid subject."})
         from subjects.access import visible_subjects
-        subject = get_object_or_404(visible_subjects(request.user, self.institution()), pk=subject)
-        from .eligibility import eligible_subject_questions
-        search = request.query_params.get("search", "").strip()[:200]
-        questions = eligible_subject_questions(self.institution(), subject, search).select_related("topic").prefetch_related("options", "media").order_by("pk")
-        data = InspectionQuestionSerializer(self.paginate_queryset(questions), many=True).data
+        from .eligibility import eligible_subject_questions, eligible_exam_questions
+        institution = self.institution()
+        subject_id = request.query_params.get("subject", "")
         exam_id = request.query_params.get("assessment", "")
+        search = request.query_params.get("search", "").strip()[:200]
+        exam = None
         if exam_id:
             if not exam_id.isdecimal():
                 raise ValidationError({"assessment": "Select a valid exam."})
-            exam = get_object_or_404(Assessment, pk=exam_id, institution=self.institution(), subject=subject)
+            exam = get_object_or_404(Assessment, pk=exam_id, institution=institution)
+        if subject_id and (not subject_id.isdecimal() or int(subject_id) < 1):
+            raise ValidationError({"subject": "Select a valid subject."})
+        if exam and exam.is_combined:
+            if subject_id:
+                get_object_or_404(visible_subjects(request.user, institution), pk=subject_id)
+            questions = eligible_exam_questions(exam, request.user, search, int(subject_id) if subject_id else None)
+        else:
+            if not subject_id:
+                raise ValidationError({"subject": "Select a valid subject."})
+            subject = get_object_or_404(visible_subjects(request.user, institution), pk=subject_id)
+            if exam and exam.subject_id != subject.pk:
+                raise NotFound()
+            questions = eligible_subject_questions(institution, subject, search)
+        questions = questions.select_related("topic", "subject").prefetch_related("options", "media").order_by("pk")
+        data = InspectionQuestionSerializer(self.paginate_queryset(questions), many=True).data
+        if exam:
             attached = set(exam.assessment_questions.values_list("question_id", flat=True))
             for row in data:
                 row["attached"] = row["id"] in attached
         response = self.get_paginated_response(data)
         if exam_id:
             response.data["available_count"] = questions.exclude(pk__in=attached).count()
+            if exam.is_combined:
+                response.data["subjects"] = list(visible_subjects(request.user, institution).order_by("name", "pk").values("id", "name"))
         return response
 
     @action(detail=True, methods=["get"])
@@ -336,7 +349,7 @@ class AssessmentQuestionListCreateView(WorkspaceAccessMixin, viewsets.ViewSet):
         if not CanAccessAssessments().has_object_permission(request, self, assessment):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied()
-        return Response(AssessmentQuestionSerializer(assessment.assessment_questions.select_related("question"), many=True, context={"assessment": assessment}).data)
+        return Response(AssessmentQuestionSerializer(assessment.assessment_questions.select_related("question"), many=True, context={"assessment": assessment, "request": request}).data)
 
     @transaction.atomic
     def create(self, request, assessment_pk=None):
@@ -344,7 +357,7 @@ class AssessmentQuestionListCreateView(WorkspaceAccessMixin, viewsets.ViewSet):
         if assessment.status != Assessment.Status.DRAFT or not CanManageAssessment().has_object_permission(request, self, assessment):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied()
-        serializer = AssessmentQuestionSerializer(data=request.data, context={"assessment": assessment})
+        serializer = AssessmentQuestionSerializer(data=request.data, context={"assessment": assessment, "request": request})
         serializer.is_valid(raise_exception=True)
         row = serializer.save(assessment=assessment)
         audit_assessment(row, request.user, "assessment_question_attached", question_id=row.question_id)
@@ -352,7 +365,7 @@ class AssessmentQuestionListCreateView(WorkspaceAccessMixin, viewsets.ViewSet):
             assessment.validate_configuration(require_questions=False)
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
-        return Response(AssessmentQuestionSerializer(row, context={"assessment": assessment}).data, status=status.HTTP_201_CREATED)
+        return Response(AssessmentQuestionSerializer(row, context={"assessment": assessment, "request": request}).data, status=status.HTTP_201_CREATED)
 
 
 class AssessmentQuestionDetailView(WorkspaceAccessMixin, viewsets.ViewSet):
@@ -378,12 +391,12 @@ class AssessmentQuestionDetailView(WorkspaceAccessMixin, viewsets.ViewSet):
 
     def retrieve(self, request, assessment_pk=None, pk=None):
         row = self._row(request, assessment_pk, pk)
-        return Response(AssessmentQuestionSerializer(row, context={"assessment": row.assessment}).data)
+        return Response(AssessmentQuestionSerializer(row, context={"assessment": row.assessment, "request": request}).data)
 
     @transaction.atomic
     def update(self, request, assessment_pk=None, pk=None):
         row = self._row(request, assessment_pk, pk, write=True)
-        serializer = AssessmentQuestionSerializer(row, data=request.data, partial=request.method == "PATCH", context={"assessment": row.assessment})
+        serializer = AssessmentQuestionSerializer(row, data=request.data, partial=request.method == "PATCH", context={"assessment": row.assessment, "request": request})
         serializer.is_valid(raise_exception=True)
         updated = serializer.save()
         audit_assessment(updated, request.user, "assessment_question_edited", fields=sorted(serializer.validated_data))
@@ -391,7 +404,7 @@ class AssessmentQuestionDetailView(WorkspaceAccessMixin, viewsets.ViewSet):
             row.assessment.validate_configuration(require_questions=False)
         except DjangoValidationError as exc:
             raise ValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
-        return Response(AssessmentQuestionSerializer(updated, context={"assessment": row.assessment}).data)
+        return Response(AssessmentQuestionSerializer(updated, context={"assessment": row.assessment, "request": request}).data)
 
     def partial_update(self, request, assessment_pk=None, pk=None):
         return self.update(request, assessment_pk, pk)

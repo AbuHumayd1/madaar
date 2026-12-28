@@ -13,7 +13,7 @@ def coverage_entries(institution, version, entries):
     bank = Question.objects.filter(institution=institution,subject_id=version.subject_id,
         topic_id__in=topics,status=Question.Status.APPROVED,content_locked=True,available_for_new_assessments=True)
     counts = dict(bank.order_by().values("topic_id").annotate(n=Count("pk")).values_list("topic_id","n"))
-    profiles = valid_profiles(institution).filter(is_active=True,board=version.board,assessment__subject_id=version.subject_id)
+    profiles = valid_profiles(institution).filter(is_active=True,board=version.board).filter(Q(assessment__is_combined=False, assessment__subject_id=version.subject_id) | Q(assessment__is_combined=True, assessment__assessment_questions__question__subject_id=version.subject_id, assessment__assessment_questions__question__institution_id=institution.pk))
     attached = AssessmentQuestion.objects.filter(assessment_id__in=profiles.values("assessment_id"),
         question__institution=institution,question__subject_id=version.subject_id,question__topic_id__in=topics)
     scheduled = dict(attached.order_by().values("question__topic_id").annotate(n=Count("question_id",distinct=True)).values_list("question__topic_id","n"))

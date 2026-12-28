@@ -34,7 +34,7 @@ def syllabuses(institution):
 
 
 def visible_syllabuses(candidate):
-    eligible = eligible_profiles(candidate).filter(board=OuterRef("board"), assessment__subject_id=OuterRef("subject_id"))
+    eligible = eligible_profiles(candidate).filter(board=OuterRef("board")).filter(Q(assessment__is_combined=False, assessment__subject_id=OuterRef("subject_id")) | Q(assessment__is_combined=True, assessment__assessment_questions__question__subject_id=OuterRef("subject_id"), assessment__assessment_questions__question__institution_id=candidate.institution_id))
     return syllabuses(candidate.institution).filter(is_active=True).filter(Exists(eligible))
 
 
@@ -88,7 +88,7 @@ def syllabus_data(version):
 
 
 def evidence_for_entries(candidate, version, entries):
-    profiles = eligible_profiles(candidate).filter(board=version.board, assessment__subject_id=version.subject_id)
+    profiles = eligible_profiles(candidate).filter(board=version.board).filter(Q(assessment__is_combined=False, assessment__subject_id=version.subject_id) | Q(assessment__is_combined=True, assessment__assessment_questions__question__subject_id=version.subject_id, assessment__assessment_questions__question__institution_id=candidate.institution_id))
     results = released_results(candidate.institution, profiles, candidate=candidate)
     # Only exact locally mapped topics, current same-tenant/subject ownership, and released result rows.
     ids = [entry.local_topic_id for entry in entries if entry.local_topic_id is not None]
