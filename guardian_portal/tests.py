@@ -49,6 +49,27 @@ class GuardianTests(APITestCase):
         self.assertEqual(self.claim(row).status_code,400)
         self.assertEqual(len(self.get("my/").data),1)
 
+    def test_guardian_persona_preserves_safe_user_contract(self):
+        row = self.issue()
+        client = APIClient()
+        credentials = {"email": self.guardian.email, "password": "Unique-guardian-8392"}
+        expected = {"id", "email", "first_name", "last_name", "is_candidate"}
+        login = client.post("/api/v1/auth/login/", credentials, format="json")
+        self.assertEqual(login.status_code, 200, login.data)
+        self.assertEqual(set(login.data["user"]), expected)
+        self.assertEqual(set(client.get("/api/v1/auth/me/").data), expected)
+        self.assertEqual(self.claim(row).status_code, 201)
+        login = client.post("/api/v1/auth/login/", credentials, format="json")
+        self.assertEqual(login.status_code, 200, login.data)
+        self.assertEqual(set(login.data["user"]), expected | {"is_guardian"})
+        self.assertIs(login.data["user"]["is_guardian"], True)
+        self.assertIs(client.get("/api/v1/auth/me/").data["is_guardian"], True)
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.post(f"staff/links/{row['id']}/revoke/").status_code, 200)
+        # Navigation remains available, but revoked relationships expose no data.
+        self.assertIs(client.get("/api/v1/auth/me/").data["is_guardian"], True)
+        self.assertEqual(client.get(self.base + "my/").data, [])
+
     def test_guardian_visibility_revocation_and_no_staff_permissions(self):
         row = self.issue()
         self.assertEqual(self.claim(row).status_code,201)

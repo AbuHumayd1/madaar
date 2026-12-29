@@ -162,7 +162,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Focused guardian API regressions
-        run: python manage.py test guardian_portal.tests --noinput --verbosity 2
+        run: python manage.py test guardian_portal.tests accounts.test_auth_api.SessionAuthenticationApiTests.test_login_establishes_session_and_returns_only_safe_user_fields accounts.test_registration.RegistrationTests.test_registration_creates_safe_normalized_user_and_live_session_only --noinput --verbosity 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
