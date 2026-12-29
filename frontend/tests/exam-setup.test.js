@@ -442,3 +442,21 @@ test('question upload opens in exam setup and never redirects away', async () =>
   assert.equal(f.upload,true)
   assert.ok(!nodes.some(n=>n.props?.to==='/app/questions'))
 }))
+
+test('exam candidate picker opens list upload in place and refreshes on assignment', async () => controller(async (f,draw,module)=>{
+  f.data={count:0,results:[]}
+  const view=()=>draw('candidates',module.CandidatesSetup,{canImport:true})
+  view().find(n=>n.props?.children==='Add Candidates').props.onClick()
+  let nodes=view()
+  const picker=nodes.find(n=>n.type?.name==='AddItems')
+  assert.equal(typeof picker.props.onUpload,'function')
+  picker.props.onUpload()
+  nodes=view()
+  assert.ok(!nodes.some(n=>n.type?.name==='AddItems'))
+  const dialog=nodes.find(n=>n.type?.name==='CandidateImport')
+  assert.equal(dialog.props.examId,11)
+  assert.equal(dialog.props.institutionId,7)
+  dialog.props.onImported(1,{created_count:1,added_count:2,assigned_count:2})
+  assert.equal(f.updated,true)
+  assert.ok(!view().some(n=>n.type?.name==='CandidateImport'))
+}))

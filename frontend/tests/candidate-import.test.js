@@ -37,3 +37,16 @@ test('preview displays candidates and row errors without answers or accounts', a
     assert.doesNotMatch(html, /PIN|password|is_correct/)
   } finally { await server.close() }
 })
+
+test('exam roster upload uses selected exam and workspace, and previews each action', async () => {
+  const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}})
+  try {
+    const {CandidateImportPreview,candidateImportPath}=await server.ssrLoadModule('/src/pages/staff/CandidateImport.jsx')
+    assert.equal(candidateImportPath(5,8,'preview'),'assessments/8/candidate-import-preview/?institution=5')
+    assert.equal(candidateImportPath(5,8,'confirm'),'assessments/8/candidate-import-confirm/?institution=5')
+    assert.equal(candidateImportPath(5,null,'confirm'),'candidates/import-confirm/?institution=5')
+    const rows=['create','assign','already_assigned'].map((action,i)=>({row:i+2,first_name:'Name',last_name:String(i),candidate_id:'ID'+i,action}))
+    const html=renderToStaticMarkup(React.createElement(CandidateImportPreview,{examMode:true,preview:{count:3,rows,errors:[]}}))
+    for(const label of ['Create and assign','Assign existing','Already assigned','No records have been created'])assert.ok(html.includes(label))
+  }finally{await server.close()}
+})
