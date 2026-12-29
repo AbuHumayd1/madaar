@@ -7,7 +7,7 @@ from accounts.models import User
 from candidates.models import Candidate
 from institutions.models import Institution
 from tenants.models import InstitutionMembership
-from academic_records.tests import ReportCardTests
+from academic_records import tests as report_fixtures
 from .models import GuardianLink
 
 
@@ -15,8 +15,8 @@ class GuardianTests(APITestCase):
     base = "/api/v1/guardians/"
     def setUp(self):
         # Reuse the report-card fixture without inheriting its tests.
-        self.make_result = ReportCardTests.make_result.__get__(self)
-        ReportCardTests.setUp(self)
+        self.make_result = report_fixtures.ReportCardTests.make_result.__get__(self)
+        report_fixtures.ReportCardTests.setUp(self)
         self.institution.capability_grants = {"parent_portal": True, "report_cards": True}
         self.institution.save()
         self.guardian = User.objects.create_user("parent@example.test", "Unique-guardian-8392")
@@ -113,3 +113,16 @@ class GuardianTests(APITestCase):
         client=APIClient(enforce_csrf_checks=True)
         response=client.post(self.base+"invite/accept/",{"code":row["code"],"email":"fresh-parent@example.test"},format="json")
         self.assertEqual(response.status_code,403)
+
+    def test_report_card_is_hidden_when_source_is_withdrawn(self):
+        self.client.force_authenticate(self.admin)
+        card=self.client.post("/api/v1/academic-records/cards/",{"period":self.period.pk,"enrolment":self.enrolment.pk,
+             "result_ids":[self.result.pk],"remark":"Progress."},format="json",**self.headers)
+        self.assertEqual(card.status_code,201,card.data)
+        response=self.client.post(f"/api/v1/academic-records/cards/{card.data['id']}/publish/",{},format="json",**self.headers)
+        self.assertEqual(response.status_code,200,response.data)
+        row=self.issue()
+        self.assertEqual(self.claim(row).status_code,201)
+        self.assertEqual(len(self.get(f"my/{row['id']}/").data["cards"]),1)
+        self.result.status="withheld"; self.result.save()
+        self.assertEqual(self.get(f"my/{row['id']}/").data["cards"],[])

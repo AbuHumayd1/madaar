@@ -17,7 +17,6 @@ export function signInDestination(user, workspaces, from, hasCandidateAccess = f
   const safePath = typeof pathname === 'string' && !/[\\\s?#%]/.test(pathname)
     && !pathname.split('/').some(part => part === '.' || part === '..')
   if (user?.id && safePath && ['/guardian', '/guardian/join'].includes(pathname)) return pathname
-  if (user?.is_guardian && !hasWorkspace && !isPlatformAdmin && !hasCandidateAccess) return '/guardian'
   if (user?.id && safePath && pathname === '/setup') return `/setup${acquisitionSearch(from?.search)}`
   if (user?.id && safePath && pathname === '/workspace') return '/workspace'
   if (user?.id && safePath && ['/checkout', '/checkout/return'].includes(pathname)) {
@@ -37,5 +36,5 @@ export function signInDestination(user, workspaces, from, hasCandidateAccess = f
   const hash = typeof from?.hash === 'string' && from.hash.startsWith('#') ? from.hash : ''
   if (staffReturn || candidateReturn) return `${pathname}${search}${hash}`
   if ((hasWorkspace || isPlatformAdmin) && hasCandidateAccess) return null
-  return isPlatformAdmin ? '/platform' : hasWorkspace ? '/app' : hasCandidateAccess ? '/student' : null
+  return isPlatformAdmin ? '/platform' : hasWorkspace ? '/app' : hasCandidateAccess ? '/student' : user?.is_guardian ? '/guardian' : null
 }

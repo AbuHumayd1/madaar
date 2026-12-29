@@ -44,12 +44,14 @@ def active_links():
     ).select_related("institution", "candidate", "guardian")
 
 
-def link_row(link, *, staff=False):
+def link_row(link, *, staff=False, show_email=True):
     row = {"id": link.pk, "learner": f"{link.candidate.first_name} {link.candidate.last_name}",
            "candidate_id": link.candidate.candidate_id, "institution": link.institution.name}
     if staff:
-        row.update(email=link.email, state=("revoked" if link.revoked_at else "active" if link.accepted_at
+        row.update(state=("revoked" if link.revoked_at else "active" if link.accepted_at
                    else "expired" if link.expires_at <= timezone.now() else "pending"))
+        if show_email:
+            row["email"] = link.email
     return row
 
 
@@ -120,8 +122,9 @@ class StaffLinks(PrivateView):
                                | Q(candidate__last_name__icontains=search) | Q(email__icontains=search))
         start = (query.validated_data["page"] - 1) * 50
         items = list(rows[start:start+51])
-        return Response({"items": [link_row(x, staff=True) for x in items[:50]], "has_more": len(items)>50,
-                         "can_manage": can_manage_institution(request.user, institution.pk, {"institution_admin"})})
+        can_manage = can_manage_institution(request.user, institution.pk, {"institution_admin"})
+        return Response({"items": [link_row(x, staff=True, show_email=can_manage) for x in items[:50]], "has_more": len(items)>50,
+                         "can_manage": can_manage})
 
     @transaction.atomic
     def post(self, request):

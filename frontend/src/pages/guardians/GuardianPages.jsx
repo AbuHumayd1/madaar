@@ -14,11 +14,15 @@ function useRequest(fetcher, path, identity, version = 0) {
     if (!path) return
     const controller = new AbortController()
     setState({path, identity, data: null, error: ''})
-    const run = () => fetcher(path, { signal: controller.signal, cache: 'no-store' }).then(data => {
-      if (!controller.signal.aborted) setState({path, identity, data, error: ''})
-    }).catch(error => {
-      if (!controller.signal.aborted) setState({path, identity, data: null, error: error.message})
-    })
+    let generation = 0
+    const run = () => {
+      const id = ++generation
+      return fetcher(path, { signal: controller.signal, cache: 'no-store' }).then(data => {
+        if (!controller.signal.aborted && id === generation) setState({path, identity, data, error: ''})
+      }).catch(error => {
+        if (!controller.signal.aborted && id === generation) setState({path, identity, data: null, error: error.message})
+      })
+    }
     run()
     const focus = () => { setState({path, identity, data: null, error: ''}); run() }
     window.addEventListener('focus', focus)
@@ -59,7 +63,7 @@ export function GuardianJoin() {
       setError(details || e.message)
     } finally { setBusy(false) }
   }
-  return <main className="guardian-shell" dir={direction}><section className="guardian-panel">
+  return <div className="guardian-shell" dir={direction}><section className="guardian-panel">
     <h1>{t('Guardian invitation', 'دعوة ولي الأمر')}</h1>
     {accepted ? <><p role="status">{t('Invitation accepted. Sign in to view your learner.', 'تم قبول الدعوة. سجل الدخول لعرض الطالب.')}</p><Link to="/signin" state={{from:{pathname:'/guardian'}}}>{t('Sign in', 'تسجيل الدخول')}</Link></> :
     <>{user ? <p><bdi>{user.email}</bdi></p> : <div className="guardian-actions"><Link to="/signin" state={{from:{pathname:'/guardian/join'}}}>{t('Sign in to existing account', 'تسجيل الدخول إلى حساب موجود')}</Link><button type="button" onClick={()=>setNewAccount(true)}>{t('Create guardian account', 'إنشاء حساب ولي الأمر')}</button></div>}
@@ -68,7 +72,7 @@ export function GuardianJoin() {
       <label>{t('Invitation code', 'رمز الدعوة')}<input name="code" autoComplete="off" required maxLength={64}/></label><button type="submit" disabled={busy}>{t('Accept invitation', 'قبول الدعوة')}</button>
     </form>}{error && <p role="alert">{error}</p>}</>}
     {user && <Link to="/guardian">{t('My learners', 'طلابي')}</Link>}
-  </section></main>
+  </section></div>
 }
 
 function MessagePanel({ fetcher, path, identity, t }) {
@@ -147,7 +151,7 @@ function StaffContent({identity,t}) {
     {invite&&<section className="guardian-panel" role="status"><h2>{t('Invitation created','تم إنشاء الدعوة')}</h2><p>{t('Share privately with the verified guardian. Expires in 48 hours.','شارك الرمز بشكل خاص مع ولي الأمر الموثق. ينتهي خلال 48 ساعة.')}</p><p><Link to="/guardian/join">{window.location.origin}/guardian/join</Link></p><input aria-label={t('Invitation code','رمز الدعوة')} readOnly value={invite.code} onFocus={e=>e.target.select()}/><button onClick={()=>setInvite(null)}>{t('Done','تم')}</button></section>}
     {error&&<p role="alert">{error}</p>}
     <section className="guardian-panel"><h2>{t('Learner links','روابط الطلاب')}</h2><label>{t('Search','بحث')}<input value={search} onChange={e=>{setSearch(e.target.value);setPage(1);setSelected(null)}}/></label>
-      {state.data?.items.map(l=><article className="guardian-link" key={l.id}><div><strong>{l.learner}</strong><small>{l.email} · {l.state}</small></div><div className="guardian-actions">{l.state==='active'&&<button onClick={()=>setSelected(l.id)}>{t('Messages','الرسائل')}</button>}{state.data.can_manage&&l.state!=='revoked'&&<button disabled={busy} onClick={()=>revoke(l.id)}>{t('Revoke','إلغاء')}</button>}</div></article>)}
+      {state.data?.items.map(l=><article className="guardian-link" key={l.id}><div><strong>{l.learner}</strong><small>{l.email ? l.email+' · ' : ''}{l.state}</small></div><div className="guardian-actions">{l.state==='active'&&<button onClick={()=>setSelected(l.id)}>{t('Messages','الرسائل')}</button>}{state.data.can_manage&&l.state!=='revoked'&&<button disabled={busy} onClick={()=>revoke(l.id)}>{t('Revoke','إلغاء')}</button>}</div></article>)}
       <Pager page={page} setPage={setPage} more={state.data?.has_more} t={t}/>
     </section>{state.data?.items.some(l=>l.id===selected&&l.state==='active')&&<MessagePanel key={selected} path={'guardians/staff/links/'+selected+'/messages/'} fetcher={staffApiFetch} identity={identity} t={t}/>}
   </section>
