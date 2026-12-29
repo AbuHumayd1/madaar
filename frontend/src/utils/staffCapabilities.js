@@ -17,6 +17,7 @@ const capabilityRoles = {
   reports: allWorkspaceRoles,
   report_cards: administratorRoles,
   parent_portal: operationsRoles,
+  learner_intelligence: administratorRoles,
   timetable: operationsRoles,
   attendance: operationsRoles,
   operations: operationsRoles,

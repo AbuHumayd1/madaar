@@ -162,7 +162,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Focused guardian API regressions
-        run: python manage.py test guardian_portal.tests accounts.test_auth_api.SessionAuthenticationApiTests.test_login_establishes_session_and_returns_only_safe_user_fields accounts.test_registration.RegistrationTests.test_registration_creates_safe_normalized_user_and_live_session_only --noinput --verbosity 2
+        run: python manage.py test guardian_portal.tests learner_intelligence.tests accounts.test_auth_api.SessionAuthenticationApiTests.test_login_establishes_session_and_returns_only_safe_user_fields accounts.test_registration.RegistrationTests.test_registration_creates_safe_normalized_user_and_live_session_only --noinput --verbosity 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
@@ -174,7 +174,7 @@ jobs:
           npm --prefix frontend ci --no-audit --no-fund
           pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
-          python manage.py shell -c 'from exam_readiness.ci_browser import seed; seed(); from guardian_portal.ci_browser import seed as guardian_seed; guardian_seed()'
+          python manage.py shell -c 'from exam_readiness.ci_browser import seed; seed(); from guardian_portal.ci_browser import seed as guardian_seed; guardian_seed(); from learner_intelligence.ci_browser import seed as learner_seed; learner_seed()'
           python manage.py runserver localhost:8000 --noreload >/tmp/madaar-guardian-api.log 2>&1 &
           api=$!
           npm --prefix frontend run dev -- --host localhost --port 5173 --strictPort >/tmp/madaar-guardian-web.log 2>&1 &
@@ -183,3 +183,4 @@ jobs:
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:8000/healthz/
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/
           python -m guardian_portal.ci_browser
+          python -m learner_intelligence.ci_browser

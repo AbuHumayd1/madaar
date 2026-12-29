@@ -43,6 +43,7 @@ import CandidatesPage from './pages/staff/CandidatesPage.jsx'
 import AssessmentIntelligencePage from './pages/staff/AssessmentIntelligencePage.jsx'
 import OutcomesCentrePage from './pages/staff/OutcomesCentrePage.jsx'
 import { StaffExamReadiness, StudentExamReadiness } from './pages/readiness/ExamReadinessPage.jsx'
+import { StaffLearnerIntelligence, StudentLearnerIntelligence } from './pages/intelligence/LearnerIntelligence.jsx'
 import { GuardianJoin, GuardianPortal, StaffGuardians } from './pages/guardians/GuardianPages.jsx'
 import StudentDashboardPage from './pages/student/StudentDashboardPage.jsx'
 import StudentExamsPage from './pages/student/StudentExamsPage.jsx'
@@ -220,6 +221,7 @@ export default function App() {
           <Route path="students" element={<CandidateManagementPage />} />
           <Route path="report-cards" element={<StaffReportCards />} />
           <Route path="guardians" element={<StaffGuardians />} />
+          <Route path="learner-intelligence" element={<StaffLearnerIntelligence />} />
           <Route path="assessment-intelligence" element={<AssessmentIntelligencePage />} />
           <Route path="exam-readiness" element={<StaffExamReadiness />} />
           {staffPages.map(([path, title, capability]) => (
@@ -236,6 +238,7 @@ export default function App() {
           <Route path="results" element={<StudentResultsPage />} />
           <Route path="exam-readiness" element={<StudentExamReadiness />} />
           <Route path="report-cards" element={<StudentReportCards />} />
+          <Route path="learning" element={<StudentLearnerIntelligence />} />
           <Route path="*" element={<PlaceholderPage title="Page" />} />
         </Route>
 
