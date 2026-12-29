@@ -42,11 +42,11 @@ class LearnerIntelligenceTests(APITestCase):
             ResultQuestion.objects.create(result=result, attempt_question=attempt_question, marks_available=Decimal("1"),
                 marks_obtained=Decimal("1") if status=="correct" else Decimal("0"), status=status)
 
-    def second_result(self, **kwargs):
+    def second_result(self, *, visibility='after_submission', **kwargs):
         original = self.exam
         self.exam = Assessment.objects.create(institution=self.institution, subject=self.subject, group=self.group,
             title="Algebra review", assessment_type="class_test", duration_minutes=30, created_by=self.admin,
-            result_visibility="after_submission")
+            result_visibility=visibility)
         try:
             return self.make_result(**kwargs)
         finally:
@@ -87,9 +87,14 @@ class LearnerIntelligenceTests(APITestCase):
         retry.status = "provisional"
         retry.save()
         self.assertEqual(self.evidence()["topics"][0]["observations"], 2)
-        self.exam.result_visibility = "hidden"
-        self.exam.save()
+        hidden = self.second_result(visibility="hidden")
+        self.add_rows(hidden, ["correct", "correct", "correct"])
+        self.assertEqual(self.evidence()["topics"][0]["observations"], 2)
+        self.assertEqual(self.evidence()["assessments"], 1)
+        self.result.status = "withheld"
+        self.result.save()
         self.assertEqual(self.evidence()["topics"], [])
+        self.assertEqual(self.evidence()["assessments"], 0)
 
     def test_tenant_identity_and_capability_fail_closed(self):
         self.assertEqual(self.get(f"staff/learners/{self.foreign_candidate.pk}/").status_code,404)
