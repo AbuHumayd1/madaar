@@ -9,13 +9,14 @@ export function preferredPortalDestination(persona, hasWorkspace, hasCandidate, 
   return null
 }
 
-const staffRoutes = { students: 'candidates', staff: 'memberships', classes: 'groups', subjects: 'subjects', questions: 'questions', exams: 'assessments', submissions: 'submissions', results: 'results', reports: 'reports', 'report-cards': 'report_cards', settings: 'institution_settings', academic: 'institution_settings', 'academic-periods': 'institution_settings', 'teacher-assignments': 'institution_settings', enrolments: 'institution_settings' }
+const staffRoutes = { students: 'candidates', staff: 'memberships', classes: 'groups', subjects: 'subjects', questions: 'questions', exams: 'assessments', submissions: 'submissions', results: 'results', reports: 'reports', 'report-cards': 'report_cards', guardians: 'parent_portal', settings: 'institution_settings', academic: 'institution_settings', 'academic-periods': 'institution_settings', 'teacher-assignments': 'institution_settings', enrolments: 'institution_settings' }
 
 export function signInDestination(user, workspaces, from, hasCandidateAccess = false, selectedRole = null, isPlatformAdmin = false) {
   const hasWorkspace = workspaces.length > 0
   const pathname = from?.pathname
   const safePath = typeof pathname === 'string' && !/[\\\s?#%]/.test(pathname)
     && !pathname.split('/').some(part => part === '.' || part === '..')
+  if (user?.id && safePath && ['/guardian', '/guardian/join'].includes(pathname)) return pathname
   if (user?.id && safePath && pathname === '/setup') return `/setup${acquisitionSearch(from?.search)}`
   if (user?.id && safePath && pathname === '/workspace') return '/workspace'
   if (user?.id && safePath && ['/checkout', '/checkout/return'].includes(pathname)) {
@@ -35,5 +36,5 @@ export function signInDestination(user, workspaces, from, hasCandidateAccess = f
   const hash = typeof from?.hash === 'string' && from.hash.startsWith('#') ? from.hash : ''
   if (staffReturn || candidateReturn) return `${pathname}${search}${hash}`
   if ((hasWorkspace || isPlatformAdmin) && hasCandidateAccess) return null
-  return isPlatformAdmin ? '/platform' : hasWorkspace ? '/app' : hasCandidateAccess ? '/student' : null
+  return isPlatformAdmin ? '/platform' : hasWorkspace ? '/app' : hasCandidateAccess ? '/student' : user?.is_guardian ? '/guardian' : null
 }
