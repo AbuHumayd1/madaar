@@ -37,6 +37,7 @@ export function navigationForWorkspace(role, mode, capabilities) {
     if (mode !== 'managed_exam' && capabilities?.curriculum?.allowed !== true) items.push(
       ['/app/learning', 'Teaching & Learning', 'التدريس والتعلم', 'book', 'curriculum'],
     )
+    if (mode !== 'managed_exam' && capabilities?.parent_portal?.allowed === true) items.push(['/app/guardians', 'Guardians', 'أولياء الأمور', 'users', 'parent_portal'])
     items.push(['/account/password', 'Account & Settings', 'الحساب والإعدادات', 'settings', 'account'])
     return [{ id: 'teacher', label: ['Teaching', 'التدريس'], items }]
   }
@@ -90,6 +91,9 @@ export function navigationForWorkspace(role, mode, capabilities) {
     const insights = groups.find(group => group.id === 'insights')
     if (insights) insights.items.push(item)
     else groups.push({ id: 'readiness', label: ['Insights', 'الرؤى'], items: [item] })
+  }
+  if (['institution_admin', 'platform_admin'].includes(role) && mode !== 'managed_exam' && capabilities?.parent_portal?.allowed === true) {
+    groups.find(group => group.id === 'people')?.items.push(['/app/guardians', 'Guardians', 'أولياء الأمور', 'users', 'parent_portal'])
   }
   return groups.filter(group => group.items.length)
 }

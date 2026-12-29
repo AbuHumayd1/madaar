@@ -26,6 +26,11 @@ class SafeUserSerializer(serializers.Serializer):
     first_name = serializers.CharField(read_only=True)
     last_name = serializers.CharField(read_only=True)
     is_candidate = serializers.SerializerMethodField()
+    is_guardian = serializers.SerializerMethodField()
+
+    def get_is_guardian(self, user):
+        from guardian_portal.models import GuardianLink
+        return GuardianLink.objects.filter(guardian=user, accepted_at__isnull=False).exists()
 
     def get_is_candidate(self, user):
         return Candidate.objects.filter(user_id=user.pk).exists()
