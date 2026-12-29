@@ -5,7 +5,7 @@ const pendingSubscriptionStatuses = ['pending_checkout', 'payment_pending']
 export function workspaceEntryDestination(user, workspace) {
   if (!user) return '/signin'
   if (workspace.isPlatformAdmin) return '/platform'
-  if (workspace.workspaces.length === 0) return '/setup'
+  if (workspace.workspaces.length === 0) return user.is_guardian ? '/guardian' : '/setup'
   if (!workspace.currentWorkspace) return '/app'
 
   const { institution } = workspace.currentWorkspace

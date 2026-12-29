@@ -43,6 +43,7 @@ import CandidatesPage from './pages/staff/CandidatesPage.jsx'
 import AssessmentIntelligencePage from './pages/staff/AssessmentIntelligencePage.jsx'
 import OutcomesCentrePage from './pages/staff/OutcomesCentrePage.jsx'
 import { StaffExamReadiness, StudentExamReadiness } from './pages/readiness/ExamReadinessPage.jsx'
+import { GuardianJoin, GuardianPortal, StaffGuardians } from './pages/guardians/GuardianPages.jsx'
 import StudentDashboardPage from './pages/student/StudentDashboardPage.jsx'
 import StudentExamsPage from './pages/student/StudentExamsPage.jsx'
 import StudentExamPage from './pages/student/StudentExamPage.jsx'
@@ -184,6 +185,8 @@ export default function App() {
           <Route path="checkout" element={<RequireAuth><CheckoutPage /></RequireAuth>} />
           <Route path="checkout/return" element={<RequireAuth><CheckoutPage returning /></RequireAuth>} />
           <Route path="take-exam" element={<QuickEntryPage />} />
+          <Route path="guardian/join" element={<GuardianJoin />} />
+          <Route path="guardian" element={<RequireAuth><GuardianPortal /></RequireAuth>} />
         </Route>
 
         <Route path="take-exam" element={<QuickExamLayout />}>
@@ -216,6 +219,7 @@ export default function App() {
           <Route path="exams/:assessmentId/edit" element={<PreparationPage><ExamFormPage /></PreparationPage>} />
           <Route path="students" element={<CandidateManagementPage />} />
           <Route path="report-cards" element={<StaffReportCards />} />
+          <Route path="guardians" element={<StaffGuardians />} />
           <Route path="assessment-intelligence" element={<AssessmentIntelligencePage />} />
           <Route path="exam-readiness" element={<StaffExamReadiness />} />
           {staffPages.map(([path, title, capability]) => (

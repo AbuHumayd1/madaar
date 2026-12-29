@@ -55,6 +55,7 @@ export default function AccountMenu() {
     <div className="account-menu__panel">
       <strong><bdi>{[user?.first_name, user?.last_name].filter(Boolean).join(' ') || t('Your account', 'حسابك')}</bdi></strong>
       <p><bdi>{user?.email}</bdi></p>
+      {user?.is_guardian && <Link className="account-menu__password-link" to="/guardian" onClick={() => details.current?.removeAttribute('open')}>{t('Guardian portal', 'بوابة أولياء الأمور')}</Link>}
       <Link className="account-menu__password-link" to="/account/password" onClick={() => details.current?.removeAttribute('open')}>{t('Change password', 'تغيير كلمة المرور')}</Link>
       <SignOutButton />
     </div>

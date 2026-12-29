@@ -26,6 +26,19 @@ class SafeUserSerializer(serializers.Serializer):
     first_name = serializers.CharField(read_only=True)
     last_name = serializers.CharField(read_only=True)
     is_candidate = serializers.SerializerMethodField()
+    is_guardian = serializers.SerializerMethodField()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Preserve the established safe-user contract for non-guardian accounts.
+        # The optional persona marker is for navigation only, not authorization.
+        if not data['is_guardian']:
+            data.pop('is_guardian')
+        return data
+
+    def get_is_guardian(self, user):
+        from guardian_portal.models import GuardianLink
+        return GuardianLink.objects.filter(guardian=user, accepted_at__isnull=False).exists()
 
     def get_is_candidate(self, user):
         return Candidate.objects.filter(user_id=user.pk).exists()

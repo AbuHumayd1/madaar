@@ -1,0 +1,7 @@
+# Sprint 7 — Guardian access and learner support
+
+The parent_portal entitlement remains explicitly granted by platform administration. No new plan or paid service is configured. Institution admins verify guardian identity and issue a 48-hour single-use invitation, then privately deliver the code and /guardian/join link. Tokens are hashed at rest, never recorded in audit metadata, and never placed in URLs. Existing users must authenticate as the invited email; new accounts may be provisioned only by a valid invitation. The link does not create staff or learner membership.
+
+Guardian portal lists only active, accepted links in active entitled institutions. The result list honors existing result release policy; report cards honor the report-card entitlement and source revocation. Attendance shows recorded entries (not inferred absences). Up to 100 recent results, 50 report cards and 90 attendance records are shown. Guardians can exchange in-app messages with administrators and currently assigned teachers; no email/SMS or automated notification is sent. Teacher access is restricted to active teaching assignments matching enrolment group, session and period; institution administrators can revoke invitations or links. All reads are private/no-store. Messages are scoped to individual guardian links, not shared with other guardians. No examination data is altered.
+
+CI uses existing disposable GitHub-hosted PostgreSQL and Chromium with isolated fixtures. Production deployment requires separate approval.
