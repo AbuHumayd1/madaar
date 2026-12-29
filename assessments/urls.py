@@ -8,6 +8,8 @@ from results.owner_views import OwnerReportView, OwnerReleaseView, OwnerBulkRele
 
 from .setup_views import AssessmentCandidatesView, AssessmentCandidateRemoveView, AssessmentQuestionBatchView, AssessmentQuestionRemoveView
 
+from .candidate_import import ExamCandidateImportPreviewView, ExamCandidateImportConfirmView
+
 router = DefaultRouter()
 router.register("", AssessmentViewSet, basename="assessment")
 
@@ -15,6 +17,8 @@ question_list = AssessmentQuestionListCreateView.as_view({"get": "list", "post":
 question_detail = AssessmentQuestionDetailView.as_view({"get": "retrieve", "put": "update", "patch": "partial_update", "delete": "destroy"})
 
 urlpatterns = [
+    path("<int:assessment_pk>/candidate-import-preview/", ExamCandidateImportPreviewView.as_view()),
+    path("<int:assessment_pk>/candidate-import-confirm/", ExamCandidateImportConfirmView.as_view()),
     path("<int:assessment_pk>/candidate-assignments/", AssessmentCandidatesView.as_view()),
     path("<int:assessment_pk>/candidate-assignments/<int:candidate_pk>/", AssessmentCandidateRemoveView.as_view()),
     path("<int:assessment_pk>/questions/add/", AssessmentQuestionBatchView.as_view()),
