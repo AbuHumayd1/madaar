@@ -103,3 +103,37 @@ class TeacherPaperTests(TestCase):
             response = self.send("paper", paper=self.paper)
             self.assertEqual(response.status_code, 200, response.data)
             self.assertEqual(Assessment.objects.get(pk=response.data["exam"]).created_by, self.staff)
+
+    def test_large_paper_is_locked_and_audited(self):
+        from audit.models import AuditEvent
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from django.core.exceptions import ValidationError
+        self.paper["questions"] = [dict(text=f"Question {i}", options=["A", "B", "C", "D"],
+                                         answers=[0, 2]) for i in range(100)]
+        with CaptureQueriesContext(connection) as queries:
+            response = self.send("paper", paper=self.paper)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertLess(len(queries), 300)
+        exam = Assessment.objects.get(pk=response.data["exam"])
+        self.assertEqual(exam.total_marks, 100)
+        self.assertEqual(exam.assessment_questions.count(), 100)
+        self.assertEqual(AuditEvent.objects.filter(event_type="assessment_question_attached",
+            metadata__assessment_id=exam.pk).count(), 100)
+        question = exam.assessment_questions.first().question
+        self.assertTrue(question.content_locked)
+        self.assertEqual(question.options.filter(is_correct=True).count(), 2)
+        with self.assertRaises(ValidationError):
+            question.text = "Changed"
+            question.save()
+
+    def test_late_error_rolls_back_entire_paper(self):
+        from questions.models import Question
+        before = Question.objects.count()
+        self.client.force_authenticate(self.admin)
+        self.paper["candidates"] = ["First", "@unknown-id"]
+        response = self.client.post(f"/api/v1/assessments/quick-paper/?institution={self.school.pk}",
+                                    self.paper, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Question.objects.count(), before)
+        self.assertFalse(Assessment.objects.filter(title=self.paper["title"]).exists())

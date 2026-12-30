@@ -186,11 +186,15 @@ class Assessment(models.Model):
                 rows = list(self.assessment_questions.select_related('question').order_by('question_id'))
                 # Approval serializes with revision publication/content writes.
                 from questions.models import Question
-                list(Question.objects.select_for_update()
+                locked = list(Question.objects.select_for_update()
                     .filter(pk__in=[row.question_id for row in rows]).order_by('pk'))
-                for row in rows:
-                    row.question = Question.objects.get(pk=row.question_id)
-                    row.question.validate_objective_options()
+                if self.is_combined and QuickPublication.objects.filter(assessment_id=self.pk).exists():
+                    from .paper_batch import validate_rows
+                    validate_rows(self, locked)
+                else:
+                    for row in rows:
+                        row.question = Question.objects.get(pk=row.question_id)
+                        row.question.validate_objective_options()
                 self.validate_configuration(require_questions=True, require_schedule=self.status == self.Status.SCHEDULED)
 
     def validate_integrity_delete(self):

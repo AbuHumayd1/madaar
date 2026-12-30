@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import secrets
-from types import SimpleNamespace
 
 from django.core.exceptions import ValidationError as ModelError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -20,11 +19,10 @@ from institutions.workspace_access import require_result_release
 from questions.answer_keys import valid_labels
 from questions.docx_parser import parse_docx
 from questions.pdf_extraction import extract_pdf, PdfExtractionError
-from questions.serializers import QuestionSerializer
-from questions.workflow import bulk_approve_questions
+from .paper_batch import attach_new_paper
 from subjects.models import Subject
 from .assessment_events import audit_assessment
-from .models import Assessment, AssessmentQuestion, AssessmentCandidate, QuickPublication
+from .models import Assessment, AssessmentCandidate, QuickPublication
 from .quick_services import _authorize, configure_quick_access, generate_credential
 
 
@@ -170,29 +168,15 @@ def publish(institution, actor, data, portal):
             result_visibility="after_submission", show_score_immediately=immediate,
             result_release_mode="immediate" if immediate else "manual_release")
         audit_assessment(exam, actor, "assessment_created")
-        questions = []
-        for item in v["questions"]:
-            payload = dict(text=item["text"], subject=subject.pk, difficulty="medium", marks="1.00",
-                question_type="multiple_select" if len(item["answers"]) > 1 else "multiple_choice",
-                source="Quick Exam", options=[dict(order=i+1, text=o, is_correct=i in item["answers"])
-                                             for i, o in enumerate(item["options"])])
-            serializer = QuestionSerializer(data=payload, context={
-                "institution": institution, "request": SimpleNamespace(user=actor)})
-            serializer.is_valid(raise_exception=True)
-            questions.append(serializer.save())
-        bulk_approve_questions(question_ids=[q.pk for q in questions], institution=institution, actor=actor)
-        for i, q in enumerate(questions, 1):
-            q.refresh_from_db()
-            link = AssessmentQuestion.objects.create(assessment=exam, question=q, order=i, marks=q.marks)
-            audit_assessment(link, actor, "assessment_question_attached", question_id=q.pk)
+        attach_new_paper(exam, actor, v["questions"])
+        QuickPublication.objects.create(assessment=exam, portal=portal, request_id=v["request_id"],
+                                       fingerprint=digest, waiting_for_registration=bool(portal))
         config, _ = configure_quick_access(exam, actor, exam_code=secrets.token_hex(6).upper(), enabled=True)
         tickets = assign(exam, config, actor, v["candidates"])
         advance(exam, actor, "review", "assessment_review_submitted")
         advance(exam, actor, "approved", "assessment_approved")
         if not portal:
             advance(exam, actor, "scheduled", "assessment_scheduled")
-        QuickPublication.objects.create(assessment=exam, portal=portal, request_id=v["request_id"],
-                                       fingerprint=digest, waiting_for_registration=bool(portal))
     result = {"exam": exam.pk, "title": exam.title, "count": len(v["questions"])}
     if not portal:
         result.update(code=exam.quick_configuration.exam_code, tickets=tickets)
