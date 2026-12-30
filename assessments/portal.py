@@ -21,6 +21,7 @@ from attempts.models import Attempt
 from results.models import Result
 from candidates.models import Candidate
 from tenants.models import InstitutionMembership
+from institutions.permissions import is_platform_administrator
 from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration
 from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier
 from .quick_sessions import _locked_credential, issue_locked_session, token_digest
@@ -44,15 +45,31 @@ def authorize(partner, exam_id):
     config = partner_config(partner)
     if exam_id not in config["exams"]:
         raise PermissionDenied()
-    member = InstitutionMembership.objects.select_related("user").filter(
-        institution_id=config["institution"], institution__is_active=True, user_id=config["admin"],
-        role="institution_admin", is_active=True, user__is_active=True).first()
-    exam = Assessment.objects.select_related("institution").filter(
-        institution_id=config["institution"], pk=exam_id, candidate_access="access_code").first()
-    if not member or not exam:
+    exam = Assessment.objects.select_related("institution", "created_by").filter(
+        institution_id=config["institution"], institution__is_active=True,
+        pk=exam_id, candidate_access="access_code").first()
+    if not exam:
         raise PermissionDenied()
-    _authorize(member.user, exam)
-    return exam, member.user
+    admins = InstitutionMembership.objects.select_related("user").filter(
+        institution=exam.institution, role="institution_admin", is_active=True, user__is_active=True)
+    if config["admin"] == "managed_creator":
+        # Explicit deployment opt-in for managed workspaces only. Retain an active
+        # client administrator and the existing platform preparation requirement.
+        contact = config.get("client_admin_email")
+        actor = exam.created_by
+        if (exam.institution.workspace_mode != "managed_exam" or not isinstance(contact, str)
+                or not contact or not admins.filter(user__email__iexact=contact).exists()
+                or not actor.is_active or not is_platform_administrator(actor)):
+            raise PermissionDenied()
+    else:
+        if type(config["admin"]) is not int:
+            raise PermissionDenied()
+        member = admins.filter(user_id=config["admin"]).first()
+        if not member:
+            raise PermissionDenied()
+        actor = member.user
+    _authorize(actor, exam)
+    return exam, actor
 
 
 def registrations(partner, exam):

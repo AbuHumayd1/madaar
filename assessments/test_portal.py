@@ -89,3 +89,18 @@ class PortalTests(TestCase):
                 self.assertTrue(throttle().allow_request(request, None))
         self.assertNotEqual(PortalTraffic().get_cache_key(request, None),
                             PortalLaunchTraffic().get_cache_key(request, None))
+
+    def test_managed_portal_requires_both_active_admin_and_platform_creator(self):
+        cfg = {**self.config, "admin": "managed_creator", "client_admin_email": self.admin.email}
+        with patch.dict(os.environ, MADAAR_PORTALS=json.dumps({"dic": cfg})):
+            self.assertEqual(self.send("register").status_code, 403)
+            self.school.workspace_mode = "managed_exam"
+            self.school.save(update_fields=["workspace_mode"])
+            self.assertEqual(self.send("register").status_code, 403)
+            self.staff.is_superuser = True
+            self.staff.save(update_fields=["is_superuser"])
+            response = self.send("register")
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(PortalRegistration.objects.get().credential.issued_by_id, self.staff.pk)
+            self.admin.institution_memberships.update(is_active=False)
+            self.assertEqual(self.send("launch").status_code, 403)
