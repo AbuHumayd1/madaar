@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.throttling import SimpleRateThrottle
 
 from attempts.models import Attempt
 from results.models import Result
@@ -126,7 +127,22 @@ class Command(serializers.Serializer):
     name = serializers.CharField(max_length=200, required=False)
 
 
+class PortalTraffic(SimpleRateThrottle):
+    # One Dawana server serves the entire hall. Isolate its budget from logins.
+    scope = "portal_exchange"
+    rate = "1200/minute"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class PortalLaunchTraffic(PortalTraffic):
+    scope = "portal_redeem"
+    rate = "300/minute"
+
+
 class PortalExchange(APIView):
+    throttle_classes = (PortalTraffic,)
     authentication_classes = ()
     permission_classes = (AllowAny,)
 
@@ -175,6 +191,8 @@ class PortalExchange(APIView):
 
 
 class PortalRedeem(QuickPublicView):
+    throttle_classes = (PortalLaunchTraffic,)
+
     @transaction.atomic
     def post(self, request):
         ticket = request.data.get("ticket") if isinstance(request.data, dict) else None

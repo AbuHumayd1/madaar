@@ -4,10 +4,13 @@ import os
 import time
 from unittest.mock import patch
 from django.test import TestCase
+from rest_framework.test import APIRequestFactory
+from .portal import PortalTraffic, PortalLaunchTraffic
 from django.utils import timezone
 from attempts.tests import grade_accepted_attempt
 from attempts.models import Attempt
 from results.models import Result
+from results.services import publish_result, withhold_result
 from . import test_quick_sessions as fixtures
 from .models import PortalRegistration
 
@@ -56,14 +59,20 @@ class PortalTests(TestCase):
         self.assertEqual(self.client.post(self.base+f"attempt/{attempt.pk}/submit/", {}, format="json").status_code, 200)
         grade_accepted_attempt(attempt)
         self.assertIsNone(self.send("status").data["result"])
-        Result.objects.filter(attempt=attempt).update(status="published", published_at=timezone.now())
+        result = Result.objects.get(attempt=attempt)
+        self.school.can_release_candidate_results = True
+        self.school.save(update_fields=["can_release_candidate_results"])
+        publish_result(result.pk, actor=self.admin)
 
         self.assertEqual(self.send("status").data["result"]["marks"], "0.00")
-        Result.objects.filter(attempt=attempt).update(status="withheld")
+        withhold_result(result.pk, actor=self.admin)
         self.assertIsNone(self.send("roster").data["rows"][0]["result"])
 
     def test_restrictions(self):
         self.assertEqual(self.send("register", key="invalid").status_code, 403)
+        with patch.dict(os.environ, MADAAR_PORTALS=json.dumps({"dic": {
+            **self.config, "institution": self.other_school.pk}})):
+            self.assertEqual(self.send("status").status_code, 403)
         self.send("register")
         old = self.send("launch").data
         fresh = self.send("launch").data
@@ -72,3 +81,11 @@ class PortalTests(TestCase):
         self.assertEqual(self.redeem(fresh).status_code, 403)
         self.admin.institution_memberships.update(is_active=False)
         self.assertEqual(self.send("roster").status_code, 403)
+
+    def test_shared_network_budgets(self):
+        request = APIRequestFactory().post("/")
+        for throttle in (PortalTraffic, PortalLaunchTraffic):
+            for _ in range(121):
+                self.assertTrue(throttle().allow_request(request, None))
+        self.assertNotEqual(PortalTraffic().get_cache_key(request, None),
+                            PortalLaunchTraffic().get_cache_key(request, None))
