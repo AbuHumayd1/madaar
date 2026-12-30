@@ -104,3 +104,24 @@ class PortalTests(TestCase):
             self.assertEqual(PortalRegistration.objects.get().credential.issued_by_id, self.staff.pk)
             self.admin.institution_memberships.update(is_active=False)
             self.assertEqual(self.send("launch").status_code, 403)
+
+    def test_catalogue_requires_explicit_scope_and_hides_test_papers(self):
+        self.assertEqual(self.send("catalogue").status_code, 403)
+        def policy(first, institution=None):
+            return patch.dict(os.environ, MADAAR_PORTAL_CATALOGUES=json.dumps({
+                "dic": {"institution": institution or self.school.pk, "first_exam": first}}))
+        with policy(self.quick_assessment.pk+1):
+            self.assertEqual(self.send("catalogue").data["exams"], [])
+            self.assertEqual(self.send("register").status_code, 403)
+        with policy(1, self.other_school.pk):
+            self.assertEqual(self.send("catalogue").status_code, 403)
+        with policy(self.quick_assessment.pk):
+            self.assertEqual(self.send("catalogue", key="wrong").status_code, 403)
+            rows = self.send("catalogue").data["exams"]
+            self.assertEqual([r["exam"] for r in rows], [self.quick_assessment.pk])
+            self.assertEqual(rows[0]["questions"], 3)
+            self.assertNotIn("exam_code", rows[0])
+            self.assertEqual(self.send("register").status_code, 200)
+            self.assertEqual(self.redeem(self.send("launch").data).status_code, 200)
+            self.assertEqual(self.client.post(self.base+"start/", {}, format="json").status_code, 201)
+            self.assertEqual(self.send("catalogue").data["exams"], [])

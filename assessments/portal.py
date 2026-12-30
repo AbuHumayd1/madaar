@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as ModelError
 from django.db import transaction
+from django.db.models import Count, Exists, OuterRef
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -41,15 +42,38 @@ def partner_config(partner):
     raise PermissionDenied()
 
 
+def catalogue_floor(partner, config):
+    # A separate opt-in leaves existing static partners scoped to their allowlist.
+    try:
+        policy = json.loads(os.environ.get("MADAAR_PORTAL_CATALOGUES", "{}"))
+        if isinstance(policy, dict) and partner not in policy:
+            return None
+        entry = policy[partner]
+        if (entry["institution"] == config["institution"] and
+                type(entry["first_exam"]) is int and entry["first_exam"] > 0):
+            return entry["first_exam"]
+    except (TypeError, KeyError, ValueError):
+        pass
+    raise PermissionDenied()
+
+
+def scoped_exams(config):
+    return Assessment.objects.select_related("institution", "created_by").filter(
+        institution_id=config["institution"], institution__is_active=True, candidate_access="access_code")
+
+
 def authorize(partner, exam_id):
     config = partner_config(partner)
-    if exam_id not in config["exams"]:
+    floor = catalogue_floor(partner, config)
+    if (exam_id < floor if floor else exam_id not in config["exams"]):
         raise PermissionDenied()
-    exam = Assessment.objects.select_related("institution", "created_by").filter(
-        institution_id=config["institution"], institution__is_active=True,
-        pk=exam_id, candidate_access="access_code").first()
+    exam = scoped_exams(config).filter(pk=exam_id).first()
     if not exam:
         raise PermissionDenied()
+    return exam, exam_actor(config, exam)
+
+
+def exam_actor(config, exam):
     admins = InstitutionMembership.objects.select_related("user").filter(
         institution=exam.institution, role="institution_admin", is_active=True, user__is_active=True)
     if config["admin"] == "managed_creator":
@@ -69,7 +93,29 @@ def authorize(partner, exam_id):
             raise PermissionDenied()
         actor = member.user
     _authorize(actor, exam)
-    return exam, actor
+    return actor
+
+
+def catalogue(partner, config):
+    floor = catalogue_floor(partner, config)
+    if not floor:
+        raise PermissionDenied()
+    exams = scoped_exams(config).filter(pk__gte=floor, quick_configuration__enabled=True).exclude(
+        status="archived").annotate(question_count=Count("assessment_questions"),
+        started=Exists(Attempt.objects.filter(assessment_id=OuterRef("pk")))).order_by("-pk")
+    rows = []
+    for exam in exams:
+        try:
+            exam_actor(config, exam)
+        except PermissionDenied:
+            continue
+        if not exam.question_count or exam.started or (exam.end_at and exam.end_at <= timezone.now()):
+            continue
+        # Registration may precede scheduling. Starting still requires normal exam access.
+        rows.append({"exam": exam.pk, "title": exam.title, "status": exam.status,
+                     "questions": exam.question_count, "minutes": exam.duration_minutes,
+                     "starts": exam.start_at, "ends": exam.end_at})
+    return rows
 
 
 def registrations(partner, exam):
@@ -138,8 +184,8 @@ def report(partner, exam, subject=None):
 
 
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster"])
-    exam = serializers.IntegerField(min_value=1, max_value=2**63-1)
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue"])
+    exam = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     subject = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
     name = serializers.CharField(max_length=200, required=False)
 
@@ -175,6 +221,10 @@ class PortalExchange(APIView):
         command = Command(data=request.data)
         command.is_valid(raise_exception=True)
         data = command.validated_data
+        if data["action"] == "catalogue":
+            return Response({"exams": catalogue(partner, config)}, headers={"Cache-Control": "no-store, private"})
+        if not data.get("exam"):
+            raise ValidationError("Missing exam.")
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
