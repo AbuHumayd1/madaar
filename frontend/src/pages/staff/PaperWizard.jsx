@@ -121,7 +121,7 @@ export default function PaperWizard({ send, groups, onPublished }) {
     <h2>{receipt.title}</h2>
     <p role="status">{receipt.count} questions · {groups ? 'Registration open. Campers can register in their portal. Verify each device in the hall.' : 'Published'}</p>
     {!groups && <>
-      <p>Exam code <strong>{receipt.code}</strong> · <a href="/take-exam">{window.location.origin}/take-exam</a></p>
+      <p>Exam code <strong>{receipt.code}</strong> · <a href={'/take-exam#exam=' + receipt.code}>{window.location.origin}/take-exam#exam={receipt.code}</a></p>
       <p>{receipt.tickets.length ? 'Copy each private ID and PIN now. Send each candidate only their own details.' : 'Already published. Reset lost PINs in Access.'}</p>
       {receipt.tickets.map(row => <p key={row.id}>{row.name} · <bdi>{row.id}</bdi> · <code>{row.pin}</code></p>)}
       <a href={'/app/exams/' + receipt.exam}>Manage exam</a>
