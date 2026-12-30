@@ -61,7 +61,7 @@ export function QuickExamFrame({ session, live = false, complete = false, t = te
   const candidate = session?.candidate
   return <div className={`quick-exam-layout${live ? ' quick-exam-layout--live public-layout--exam' : ''}`}>
     {!live && <header className="quick-exam-header">
-      <div className="quick-exam-header__brand"><span className="wordmark__mark" aria-hidden="true"><MadaarMark /></span><span>{t('Powered by Madaar')}</span></div>
+      <div className="quick-exam-header__brand"><span className="wordmark__mark" aria-hidden="true"><MadaarMark /></span><span>{session && typeof window !== 'undefined' && window.sessionStorage?.getItem('portalReturn') === 'dic' ? 'Dawana · Powered by Madaar' : t('Powered by Madaar')}</span></div>
       {session && <div className="quick-exam-header__context"><strong dir="auto">{session.assessment.title}</strong><span dir="auto">{[candidate.first_name, candidate.last_name].filter(Boolean).join(' ')} <bdi>{candidate.candidate_id}</bdi></span></div>}
       <div className="quick-exam-header__actions"><ThemeSwitch locale={t('Take an Exam') === 'Take an Exam' ? 'en' : 'ar'} /><PublicLanguageSwitcher />{session && !complete && session.availability.state !== 'in_progress' && <Button variant="outline" loading={endBusy} onClick={onEnd}>{t('End Session')}</Button>}</div>
     </header>}
@@ -79,7 +79,7 @@ function VerifiedEnvironment() {
     try {
       // Recheck a stale pre-start briefing before ending shared browser access.
       if (!await endQuickAccessBeforeStart(apiFetch)) { await refresh(); return }
-      clearQuickAttempt(); navigate('/take-exam', { replace: true })
+      leaveExam(navigate)
     } catch { setError(t(failure)) } finally { setBusy(false) }
   }
   return <QuickExamFrame session={session} live={pathname.includes('/attempt/')} complete={pathname.endsWith('/complete')} t={t} endBusy={busy} endError={error} onEnd={end}><Outlet /></QuickExamFrame>
@@ -117,7 +117,7 @@ export function QuickEntryPage() {
     setBusy(true); setError('')
     try {
       await verifyQuickAccess(apiFetch, { exam_code: String(data.get('exam_code')), candidate_id: String(data.get('candidate_id')), pin: String(data.get('pin')) })
-      form.reset(); navigate('/take-exam/instructions')
+      sessionStorage.removeItem("portalReturn"); form.reset(); navigate('/take-exam/instructions')
     } catch (requestError) { setError(t(quickVerificationError(requestError))) }
     finally { setBusy(false) }
   }
@@ -238,7 +238,7 @@ function Completion() {
     if (!pendingGrading) return undefined
     return startGradingPolling(() => check(true))
   }, [pendingGrading, check])
-  async function done() { setBusy(true); setError(''); try { await endQuickAccess(apiFetch); clearQuickAttempt(); navigate('/take-exam', { replace: true }) } catch { setError(t(failure)) } finally { setBusy(false) } }
+  async function done() { setBusy(true); setError(''); try { await endQuickAccess(apiFetch); leaveExam(navigate) } catch { setError(t(failure)) } finally { setBusy(false) } }
   if (!status) return <section className="quick-exam-panel"><p role={error ? 'alert' : 'status'}>{error || t('Loading examination information...')}</p>{error && <Button onClick={() => check().catch(() => {})}>{t('Retry')}</Button>}</section>
   return <QuickCompletionView status={status} score={score} gradingStatus={gradingStatus} t={t} busy={busy} error={error} onDone={done} />
 }
@@ -259,4 +259,37 @@ export function QuickAttemptNavigationGuard() {
     navigate(path, { replace: true })
   }, [pathname, navigate])
   return null
+}
+
+const camperHome = 'https://dawanaislamicfoundation.org/dic/participant/'
+function leaveExam(navigate) {
+  clearQuickAttempt()
+  if (sessionStorage.getItem('portalReturn') === 'dic') {
+    sessionStorage.removeItem('portalReturn')
+    window.location.replace(camperHome)
+  } else navigate('/take-exam', { replace: true })
+}
+
+export function PortalLaunch() {
+  const [failed, setFailed] = useState(false)
+  const started = useRef(false)
+  const navigate = useNavigate()
+  useLayoutEffect(() => {
+    if (started.current) return
+    started.current = true
+    const ticket = window.location.hash.slice(1)
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+    if (!/^[a-zA-Z0-9_-]{43}$/.test(ticket)) { setFailed(true); return }
+    apiFetch('quick-exam/portal/redeem/', { method: 'POST', body: { ticket } })
+      .then(data => {
+        clearQuickAttempt()
+        if (data.partner === 'dic') sessionStorage.setItem('portalReturn', 'dic')
+        else sessionStorage.removeItem('portalReturn')
+        navigate('/take-exam/instructions', { replace: true })
+      }).catch(() => setFailed(true))
+  }, [navigate])
+  return <main className="quick-exam-main"><section className="quick-exam-panel">
+    {failed ? <><h1>Exam link unavailable</h1><p role="alert">Return to Exams and open a fresh link.</p>
+      <a href={camperHome}>Back to Camper Portal</a></> : <p role="status">Opening your exam…</p>}
+  </section></main>
 }

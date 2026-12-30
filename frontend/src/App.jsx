@@ -21,7 +21,7 @@ import {
   SetupPage,
   SignInPage,
 } from './pages/public/PublicPages.jsx'
-import { QuickExamLayout, QuickEntryPage, QuickInstructionsPage, QuickAttemptPage, QuickCompletePage, QuickAttemptNavigationGuard } from './pages/public/QuickExamPages.jsx'
+import { PortalLaunch, QuickExamLayout, QuickEntryPage, QuickInstructionsPage, QuickAttemptPage, QuickCompletePage, QuickAttemptNavigationGuard } from './pages/public/QuickExamPages.jsx'
 import PlaceholderPage from './pages/PlaceholderPage.jsx'
 import WorkspaceDashboardPage from './pages/staff/WorkspaceDashboardPage.jsx'
 import OperationsOverviewPage from './pages/staff/OperationsOverviewPage.jsx'
@@ -189,6 +189,7 @@ export default function App() {
           <Route path="guardian" element={<RequireAuth><GuardianPortal /></RequireAuth>} />
         </Route>
 
+        <Route path="take-exam/portal" element={<PortalLaunch />} />
         <Route path="take-exam" element={<QuickExamLayout />}>
           <Route path="instructions" element={<QuickInstructionsPage />} />
           <Route path="attempt/:attemptId" element={<QuickAttemptPage />} />

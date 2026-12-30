@@ -87,3 +87,16 @@ test('Pages proxy rejects oversized streaming uploads without forwarding anythin
   assert.equal(result.status, 413)
   assert.equal(spy.mock.callCount(), 0)
 })
+
+test('forward signed portal headers only on server exchange POSTs', async (t) => {
+  const signed = { 'x-portal': 'dic', 'x-time': '1790000000', 'x-signature': 'fixture' }
+  const spy = t.mock.method(globalThis, 'fetch', async () => new Response('{}'))
+  for (const [suffix, method, expected] of [['', 'POST', true], ['', 'GET', false], ['redeem/', 'POST', false]]) {
+    await onRequest({ env, request: new Request(base + '/api/v1/quick-exam/portal/' + suffix,
+      { method, headers: signed }) })
+    const headers = spy.mock.calls.at(-1).arguments[1].headers
+    for (const [name, value] of Object.entries(signed)) {
+      assert.equal(headers.get(name), expected ? value : null)
+    }
+  }
+})

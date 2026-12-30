@@ -419,3 +419,19 @@ class AssessmentQuestion(models.Model):
 
 
 from .quick_models import QuickExamConfiguration, QuickExamCredential, QuickExamSession
+
+
+class PortalRegistration(models.Model):
+    """External identity mapping. A candidate number alone never grants access."""
+    partner = models.CharField(max_length=48)
+    subject = models.CharField(max_length=64)
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT)
+    credential = models.OneToOneField(QuickExamCredential, on_delete=models.PROTECT)
+    ticket_hash = models.CharField(max_length=64, unique=True, null=True)
+    expires = models.DateTimeField(null=True)
+    credential_version = models.PositiveIntegerField(default=0)
+    configuration_version = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["partner", "assessment", "subject"],
+                                               name="unique_portal_exam_subject")]

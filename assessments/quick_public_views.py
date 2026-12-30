@@ -63,11 +63,15 @@ class QuickVerifyView(QuickPublicView):
             return Response({"detail": INVALID_DETAILS}, status=status.HTTP_401_UNAUTHORIZED)
         session, token = verify_and_create_session(**serializer.validated_data)
         QuickVerifyIPThrottle.release(request)
-        response = Response({"verified": True})
-        response.set_cookie(COOKIE_NAME, token, max_age=max(1, int((session.expires_at - timezone.now()).total_seconds())),
-                            path=COOKIE_PATH, secure=settings.QUICK_EXAM_COOKIE_SECURE,
-                            httponly=True, samesite=settings.QUICK_EXAM_COOKIE_SAMESITE)
-        return response
+        return session_response(session, token)
+
+
+def session_response(session, token):
+    response = Response({"verified": True})
+    response.set_cookie(COOKIE_NAME, token, max_age=max(1, int((session.expires_at - timezone.now()).total_seconds())),
+                        path=COOKIE_PATH, secure=settings.QUICK_EXAM_COOKIE_SECURE,
+                        httponly=True, samesite=settings.QUICK_EXAM_COOKIE_SAMESITE)
+    return response
 
 
 class QuickLogoutView(QuickPublicView):
