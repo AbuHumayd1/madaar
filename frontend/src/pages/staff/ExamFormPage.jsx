@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useWorkspace } from '../../context/WorkspaceContext.jsx'
 import { getExam, examRequest, examError, examFields, localDateValue } from '../../services/assessments.js'
 import Button from '../../components/common/Button.jsx'
+import PaperWizard from './PaperWizard.jsx'
 import ExamSubjectDialog, { canCreateExamSubject } from './ExamSubjectDialog.jsx'
 import { useExamCopy, useOwnerRead, ReadState } from './exam-ui.jsx'
 import { resultAvailability, resultAvailabilityChoices, resultAvailabilityExplanation } from '../../services/resultAvailability.js'
@@ -52,6 +53,7 @@ export function Form({ institutionId, id, canCreateSubject = false }) {
     const [options, exam] = await Promise.all([examRequest(institutionId, 'form-options/', { signal }), id ? getExam(institutionId, id, { signal }) : Promise.resolve(null)])
     return { options, exam }
   })
+  const [advanced, setAdvanced] = useState(false)
   const [delivery, setDelivery] = useState(null)
   const [values, setValues] = useState(defaults)
   const [error, setError] = useState('')
@@ -98,7 +100,13 @@ export function Form({ institutionId, id, canCreateSubject = false }) {
     } catch (failure) { if (alive.current) setError(examError(failure)) }
     finally { pending.current = false; if (alive.current) setBusy(false) }
   }
-  return <section className="exam-page exam-create-page" dir={direction}><Link className="work-action-link work-back-link" to={id ? `/app/exams/${id}` : '/app/exams'}>{t('Back to Exams')}</Link><h1>{t(id ? 'Edit Exam' : 'Create Exam')}</h1>{id && <p>{t(state.data?.exam?.delivery_mode === 'quick_exam' ? 'Quick Exam' : 'Through their account')}</p>}<ReadState state={state} t={t}>{state.data && <>{blocked ? <p role="alert">{t('Only drafts without attempt history can be edited.')}</p> : <><form className="exam-panel exam-create-panel" onSubmit={save}>{!id && <DeliveryChoice t={t} onChoose={setDelivery} delivery={delivery} disabled={busy} />}<ExamFields compact isNew={!id} values={values} options={{ ...state.data.options, subjects: availableSubjects }} t={t} disabled={busy} onCreateSubject={canCreateSubject && !busy && !state.data.exam?.is_combined ? () => setSubjectOpen(true) : undefined} subjectLocked={Boolean(state.data.exam?.is_combined || state.data.exam?.question_count > 0)} onChange={(key, value) => setValues(previous => ({ ...previous, [key]: value }))} />{error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions"><Button type="submit" loading={busy}>{t(id ? 'Save exam' : 'Create & add questions')}</Button></div></form>{subjectOpen && canCreateSubject && !(state.data.exam?.question_count > 0) && <ExamSubjectDialog institutionId={institutionId} subjects={availableSubjects} t={t} direction={direction} onClose={() => setSubjectOpen(false)} onCreated={subjectCreated} onRefreshed={subjectsRefreshed} />}{id && <div className="exam-actions"><Link className="work-action-link" to={`/app/exams/${id}?section=questions`}>{t('Manage Questions')}</Link><Link className="work-action-link" to={`/app/exams/${id}?section=candidates`}>{t('Manage Candidates')}</Link></div>}</>}</>}</ReadState></section>
+  return <section className="exam-page exam-create-page" dir={direction}><Link className="work-action-link work-back-link" to={id ? `/app/exams/${id}` : '/app/exams'}>{t('Back to Exams')}</Link><h1>{t(id ? 'Edit Exam' : 'Create Exam')}</h1>{id && <p>{t(state.data?.exam?.delivery_mode === 'quick_exam' ? 'Quick Exam' : 'Through their account')}</p>}<ReadState state={state} t={t}>{state.data && <>{blocked ? <p role="alert">{t('Only drafts without attempt history can be edited.')}</p> : <>{!id && <DeliveryChoice t={t} onChoose={setDelivery} delivery={delivery} disabled={busy} />}
+    {!id && delivery === 'quick_exam' && <button type="button" className="work-action-link" onClick={() => setAdvanced(!advanced)}>
+      {advanced ? 'Upload papers instead' : 'Use advanced setup'}
+    </button>}
+    {!id && delivery === 'quick_exam' && !advanced ?
+      <PaperWizard send={(body, signal) => examRequest(institutionId, 'quick-paper/', { method:'POST', body, signal })}/>
+      : <form className="exam-panel exam-create-panel" onSubmit={save}><ExamFields compact isNew={!id} values={values} options={{ ...state.data.options, subjects: availableSubjects }} t={t} disabled={busy} onCreateSubject={canCreateSubject && !busy && !state.data.exam?.is_combined ? () => setSubjectOpen(true) : undefined} subjectLocked={Boolean(state.data.exam?.is_combined || state.data.exam?.question_count > 0)} onChange={(key, value) => setValues(previous => ({ ...previous, [key]: value }))} />{error && <p role="alert" className="exam-error">{t(error)}</p>}<div className="exam-actions"><Button type="submit" loading={busy}>{t(id ? 'Save exam' : 'Create & add questions')}</Button></div></form>}{subjectOpen && canCreateSubject && !(state.data.exam?.question_count > 0) && <ExamSubjectDialog institutionId={institutionId} subjects={availableSubjects} t={t} direction={direction} onClose={() => setSubjectOpen(false)} onCreated={subjectCreated} onRefreshed={subjectsRefreshed} />}{id && <div className="exam-actions"><Link className="work-action-link" to={`/app/exams/${id}?section=questions`}>{t('Manage Questions')}</Link><Link className="work-action-link" to={`/app/exams/${id}?section=candidates`}>{t('Manage Candidates')}</Link></div>}</>}</>}</ReadState></section>
 }
 export default function ExamFormPage() {
   const { currentWorkspace, currentRole } = useWorkspace()

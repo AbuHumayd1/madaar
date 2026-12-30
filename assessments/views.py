@@ -52,10 +52,15 @@ class AssessmentViewSet(WorkspaceAccessMixin, viewsets.ModelViewSet):
             "create": CanManageAssessment, "update": CanManageAssessment,
             "partial_update": CanManageAssessment, "destroy": CanDeleteAssessment,
             "submit_review": CanManageAssessment, "request_changes": CanReviewAssessment,
-            "approve": CanApproveAssessment, "schedule": CanApproveAssessment, "approve_and_schedule": CanApproveAssessment,
+            "quick_paper": CanApproveAssessment, "approve": CanApproveAssessment, "schedule": CanApproveAssessment, "approve_and_schedule": CanApproveAssessment,
             "reopen": CanApproveAssessment, "archive": CanApproveAssessment,
         }
         return [classes.get(self.action, CanAccessAssessments)()]
+
+    @action(detail=False, methods=["post"], url_path="quick-paper")
+    def quick_paper(self, request):
+        from .papers import paper_response
+        return paper_response(self.institution(), request.user, request.data)
 
     def get_queryset(self):
         qs = Assessment.objects.filter(

@@ -435,3 +435,12 @@ class PortalRegistration(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["partner", "assessment", "subject"],
                                                name="unique_portal_exam_subject")]
+
+
+class QuickPublication(models.Model):
+    """Durable publication receipt. Never store the teacher file, answers or PINs here."""
+    assessment = models.OneToOneField(Assessment, on_delete=models.CASCADE, related_name="publication")
+    request_id = models.UUIDField(unique=True)
+    fingerprint = models.CharField(max_length=64)
+    portal = models.CharField(max_length=16, blank=True)
+    waiting_for_registration = models.BooleanField(default=False)
