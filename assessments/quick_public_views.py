@@ -1,3 +1,5 @@
+from datetime import timedelta
+from .hall import supervised, admitted
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
@@ -94,6 +96,20 @@ class QuickProtectedView(QuickPublicView):
     throttle_classes = (QuickSessionThrottle,)
     throttle_scope = "quick_exam_requests"
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if isinstance(self, (QuickSessionView, QuickStartView)):
+            return
+        context = request.auth
+        if supervised(context.assessment):
+            bound = context.quick_session.hall_attempt
+            if not bound or kwargs.get("attempt_id", bound) != bound:
+                raise PermissionDenied("In-person approval required.")
+            if "attempt_id" not in kwargs and Attempt.objects.filter(
+                    assessment=context.assessment, candidate=context.candidate
+            ).order_by("-attempt_number").values_list("pk", flat=True).first() != bound:
+                raise PermissionDenied()
+
 
 def session_summary(context):
     assessment, candidate = context.assessment, context.candidate
@@ -137,6 +153,18 @@ class QuickSessionView(QuickProtectedView):
     def get(self, request):
         context = validate_quick_read_context(request.auth)
         data = session_summary(context)
+        if supervised(context.assessment):
+            session = context.quick_session
+            availability = data["availability"]
+            active_id = availability["active_attempt_id"]
+            if (availability["can_start"] or availability["can_resume"]) and not (
+                    active_id and session.hall_attempt == active_id):
+                if admitted(session):
+                    data["hall_until"] = session.hall_until
+                else:
+                    available = session.created_at + timedelta(minutes=10) > timezone.now()
+                    data["hall"] = {"code": session.hall_code if available else ""}
+                    availability.update(can_start=False, can_resume=False, active_attempt_id=None)
         validate_quick_read_context(context)
         return Response(data)
 

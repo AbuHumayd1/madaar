@@ -89,6 +89,9 @@ class QuickExamCredential(models.Model):
 
 
 class QuickExamSession(models.Model):
+    hall_code = models.CharField(max_length=8, blank=True, default="", editable=False)
+    hall_until = models.DateTimeField(null=True, blank=True, editable=False)
+    hall_attempt = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
     credential = models.ForeignKey(QuickExamCredential, on_delete=models.CASCADE, related_name="sessions")
     token_digest = models.CharField(max_length=64, unique=True, validators=[RegexValidator(r"\A[0-9a-f]{64}\Z", "Store a SHA-256 token digest only.")])
     credential_version = models.PositiveIntegerField()

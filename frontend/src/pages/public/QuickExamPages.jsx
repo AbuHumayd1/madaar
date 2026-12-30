@@ -150,6 +150,7 @@ export function QuickInstructionsView({ session, t = text => text, locale = 'en'
   const resumable = availability.state === 'in_progress'
   return <section className="quick-exam-briefing" aria-labelledby="quick-briefing-title">
     <div className="quick-exam-briefing__heading"><p className="quick-exam-briefing__eyebrow">{t('Examination briefing')}</p><h1 id="quick-briefing-title" dir="auto">{assessment.title}</h1><p className="quick-exam-briefing__status" role="status">{t(availabilityReasons[availability.reason] || (resumable && !availability.can_resume ? 'This exam cannot be resumed.' : availabilityLabels[availability.state] || 'Examination unavailable'))}</p></div>
+    {session.hall_until && <p role="status">Hall entry approved. Start before {date(session.hall_until)}.</p>}
     <div className="quick-exam-briefing__grid">
       <article className="quick-exam-briefing__guidance"><h2>{t('Examination instructions')}</h2>{assessment.description && <p className="quick-exam-briefing__description" dir="auto">{assessment.description}</p>}
         <ul><li>{t('Read each question carefully. Answers save automatically.')}</li><li>{t('Stay on the examination page. Leaving is recorded and repeated interruptions may submit your attempt.')}</li></ul>
@@ -182,6 +183,17 @@ function Instructions() {
     } finally { setBusy(false) }
   }
   if (['blocked', 'inactive', 'expired'].includes(phase)) return <QuickClientNotice t={t} expiredAccess={phase === 'expired'} inactive={phase === 'inactive'} onTakeover={() => start(true)} busy={busy} />
+  if (session.hall) return <section className="quick-exam-panel">
+    <h1>Exam hall check</h1><p>{session.assessment.title}</p>
+    <p>{session.candidate.first_name} {session.candidate.last_name}</p>
+    {session.hall.code ? <>
+      <p>Show this screen and your camper ID to the invigilator at your seat. Never send this code to anyone.</p>
+      <p style={{fontSize:'2rem',letterSpacing:'.14em',fontWeight:700}} dir="ltr">{session.hall.code}</p>
+      <p>After approval, tap below and start within two minutes. Resuming keeps your original deadline.</p>
+      <Button onClick={refresh}>Check approval</Button>
+    </> : <p>Open a fresh exam link from your Camper Portal to get a new code.</p>}
+    <p><a href={camperHome}>Back to Camper Portal</a></p>
+  </section>
   return <QuickInstructionsView session={session} t={t} locale={locale} busy={busy || !owner} error={error} onStart={() => start()} />
 }
 export function QuickInstructionsPage() { return <AccessGate><Instructions /></AccessGate> }

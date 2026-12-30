@@ -23,6 +23,7 @@ from results.models import Result
 from candidates.models import Candidate
 from tenants.models import InstitutionMembership
 from institutions.permissions import is_platform_administrator
+from .hall import admit, pending_code
 from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration
 from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier
 from .quick_sessions import _locked_credential, issue_locked_session, token_digest
@@ -175,6 +176,8 @@ def report(partner, exam, subject=None):
         candidate = row.credential.candidate
         data[row.subject] = status(row, latest.get(candidate.pk))
         if not subject:
+            if partner == "dic":
+                data[row.subject]["entry"] = row.pk
             data[row.subject]["name"] = (candidate.first_name + " " + candidate.last_name).strip()
         elif _credential_valid(row.credential, timezone.now()):
             from attempts.access import ExamAccessContext
@@ -184,7 +187,10 @@ def report(partner, exam, subject=None):
 
 
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue"])
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit"])
+    entry = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
+    officer = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
+    code = serializers.RegexField(r"^[0-9]{8}$", required=False)
     exam = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     subject = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
     name = serializers.CharField(max_length=200, required=False)
@@ -228,7 +234,14 @@ class PortalExchange(APIView):
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
-        if action == "roster":
+        if action == "admit":
+            if partner != "dic" or not all(data.get(k) for k in ("entry", "officer", "code")):
+                raise PermissionDenied()
+            row = registrations(partner, exam).filter(pk=data["entry"]).first()
+            if not row:
+                raise PermissionDenied()
+            payload = {"until": admit(row, data["code"], data["officer"])}
+        elif action == "roster":
             payload["rows"] = list(report(partner, exam).values())
         elif not subject:
             raise ValidationError("Missing participant.")
@@ -280,6 +293,10 @@ class PortalRedeem(QuickPublicView):
         ).update(ticket_hash=None, expires=None)
         if not consumed:
             raise PermissionDenied()
-        response = session_response(*issue_locked_session(locked, now))
+        session, token = issue_locked_session(locked, now)
+        if row.partner == "dic":
+            session.hall_code = pending_code()
+            session.save(update_fields=["hall_code"])
+        response = session_response(session, token)
         response.data["partner"] = row.partner
         return response
