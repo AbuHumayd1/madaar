@@ -1,0 +1,200 @@
+"""Institution-scoped registration and single-use launch for external portals."""
+import hmac
+import json
+import os
+import re
+import secrets
+import time
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError as ModelError
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from attempts.models import Attempt
+from results.models import Result
+from candidates.models import Candidate
+from tenants.models import InstitutionMembership
+from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration
+from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier
+from .quick_sessions import _locked_credential, issue_locked_session, token_digest
+from .quick_public_views import QuickPublicView, session_response, session_summary
+
+
+def partner_config(partner):
+    try:
+        config = json.loads(os.environ.get("MADAAR_PORTALS", "{}"))[partner]
+        if (re.fullmatch(r"[a-z0-9_-]{1,48}", partner)
+                and isinstance(config["key"], str) and len(config["key"]) >= 32
+                and isinstance(config["exams"], list)
+                and config["institution"] and config["admin"]):
+            return config
+    except (KeyError, TypeError, ValueError):
+        pass
+    raise PermissionDenied()
+
+
+def authorize(partner, exam_id):
+    config = partner_config(partner)
+    if exam_id not in config["exams"]:
+        raise PermissionDenied()
+    member = InstitutionMembership.objects.select_related("user").filter(
+        institution_id=config["institution"], institution__is_active=True, user_id=config["admin"],
+        role="institution_admin", is_active=True, user__is_active=True).first()
+    exam = Assessment.objects.select_related("institution").filter(
+        institution_id=config["institution"], pk=exam_id, candidate_access="access_code").first()
+    if not member or not exam:
+        raise PermissionDenied()
+    _authorize(member.user, exam)
+    return exam, member.user
+
+
+def registrations(partner, exam):
+    return PortalRegistration.objects.filter(
+        partner=partner, assessment=exam, credential__configuration__assessment=exam,
+        credential__candidate__institution=exam.institution, credential__candidate__status="active",
+        credential__candidate__assessment_assignments__assessment=exam,
+    ).select_related("credential__candidate", "credential__configuration__assessment__institution")
+
+
+@transaction.atomic
+def register(partner, exam, actor, subject, name):
+    _institution_barrier(exam.pk)
+    exam = Assessment.objects.select_for_update().get(pk=exam.pk, institution=exam.institution)
+    if registrations(partner, exam).filter(subject=subject).exists():
+        return
+    config = QuickExamConfiguration.objects.filter(assessment=exam, enabled=True).first()
+    if (not config or exam.status == "archived" or (exam.end_at and exam.end_at <= timezone.now())
+            or Attempt.objects.filter(assessment=exam).exists()
+            or PortalRegistration.objects.filter(partner=partner, assessment=exam, subject=subject).exists()):
+        raise ValidationError("Registration is closed.")
+    first, _, last = name.partition(" ")
+    candidate = Candidate.objects.create(institution=exam.institution, first_name=first[:150],
+        last_name=last[:150], candidate_id="EXT-" + secrets.token_hex(10).upper())
+    AssessmentCandidate.objects.create(assessment=exam, candidate=candidate, assigned_by=actor)
+    credential, _ = generate_credential(config, candidate, actor)
+    PortalRegistration.objects.create(partner=partner, subject=subject, assessment=exam, credential=credential)
+
+
+def status(row, attempt):
+    state = "registered"
+    result = None
+    if attempt:
+        state = attempt.status
+        grade = getattr(attempt, "result", None)
+        exam = row.assessment
+        now = timezone.now()
+        visible = exam.result_visibility == "after_submission" or (
+            exam.result_visibility == "scheduled_release" and exam.end_at and exam.end_at <= now)
+        if (visible and state in ("submitted", "expired") and grade and grade.status == Result.Status.PUBLISHED
+                and grade.published_at and grade.published_at <= now and grade.institution_id == exam.institution_id
+                and grade.candidate_id == row.credential.candidate_id and grade.assessment_id == exam.pk):
+            result = {"marks": str(grade.marks_obtained), "total": str(grade.total_marks),
+                      "percentage": str(grade.percentage), "grade": grade.grade}
+    return {"state": state, "result": result}
+
+
+def report(partner, exam, subject=None):
+    rows = registrations(partner, exam).select_related("assessment")
+    if subject:
+        rows = rows.filter(subject=subject)
+    attempts = Attempt.objects.filter(assessment=exam, institution=exam.institution,
+        candidate_id__in=rows.values("credential__candidate_id")).select_related("result").order_by("attempt_number")
+    latest = {a.candidate_id: a for a in attempts}
+    data = {}
+    for row in rows:
+        candidate = row.credential.candidate
+        data[row.subject] = status(row, latest.get(candidate.pk))
+        if not subject:
+            data[row.subject]["name"] = (candidate.first_name + " " + candidate.last_name).strip()
+        elif _credential_valid(row.credential, timezone.now()):
+            from attempts.access import ExamAccessContext
+            context = ExamAccessContext("quick", candidate, exam, exam.institution)
+            data[row.subject]["availability"] = session_summary(context)["availability"]
+    return data
+
+
+class Command(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster"])
+    exam = serializers.IntegerField(min_value=1, max_value=2**63-1)
+    subject = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
+    name = serializers.CharField(max_length=200, required=False)
+
+
+class PortalExchange(APIView):
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        partner = request.headers.get("X-Portal", "")
+        config = partner_config(partner)
+        stamp = request.headers.get("X-Time", "")
+        if not re.fullmatch("[0-9]{10}", stamp) or abs(time.time() - int(stamp)) > 90:
+            raise PermissionDenied()
+        signature = hmac.digest(config["key"].encode(), f"portal-v1.{partner}.{stamp}.".encode() + request.body, "sha256").hex()
+        if not secrets.compare_digest(signature.encode(), request.headers.get("X-Signature", "").encode()):
+            raise PermissionDenied()
+        command = Command(data=request.data)
+        command.is_valid(raise_exception=True)
+        data = command.validated_data
+        exam, actor = authorize(partner, data["exam"])
+        action, subject = data["action"], data.get("subject")
+        payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
+        if action == "roster":
+            payload["rows"] = list(report(partner, exam).values())
+        elif not subject:
+            raise ValidationError("Missing participant.")
+        elif action == "launch":
+            row = registrations(partner, exam).filter(subject=subject).first()
+            if not row or not _credential_valid(row.credential, timezone.now()):
+                raise PermissionDenied()
+            ticket = secrets.token_urlsafe(32)
+            PortalRegistration.objects.filter(pk=row.pk).update(ticket_hash=token_digest(ticket),
+                expires=timezone.now()+timedelta(seconds=60), credential_version=row.credential.version,
+                configuration_version=row.credential.configuration.session_version)
+            payload = {"ticket": ticket}
+        else:
+            if action == "register":
+                if not data.get("name"):
+                    raise ValidationError("Missing name.")
+                try:
+                    register(partner, exam, actor, subject, data["name"])
+                except ModelError:
+                    raise ValidationError("Registration is closed.")
+            payload.update(report(partner, exam, subject).get(subject) or {"state": "closed" if (
+                exam.status == "archived" or (exam.end_at and exam.end_at <= timezone.now())
+                or Attempt.objects.filter(assessment=exam).exists()
+                or not QuickExamConfiguration.objects.filter(assessment=exam, enabled=True).exists()
+            ) else "open"})
+        return Response(payload, headers={"Cache-Control": "no-store, private"})
+
+
+class PortalRedeem(QuickPublicView):
+    @transaction.atomic
+    def post(self, request):
+        ticket = request.data.get("ticket") if isinstance(request.data, dict) else None
+        if not isinstance(ticket, str) or not re.fullmatch("[a-zA-Z0-9_-]{43}", ticket):
+            raise PermissionDenied()
+        digest = token_digest(ticket)
+        row = PortalRegistration.objects.filter(ticket_hash=digest, expires__gt=timezone.now()).first()
+        if not row:
+            raise PermissionDenied()
+        exam, _ = authorize(row.partner, row.assessment_id)
+        locked = _locked_credential(row.credential_id)
+        now = timezone.now()
+        if (not locked or not _credential_valid(locked, now) or
+                not registrations(row.partner, exam).filter(pk=row.pk).exists()):
+            raise PermissionDenied()
+        consumed = PortalRegistration.objects.filter(pk=row.pk, ticket_hash=digest, expires__gt=now,
+            credential_version=locked.version, configuration_version=locked.configuration.session_version
+        ).update(ticket_hash=None, expires=None)
+        if not consumed:
+            raise PermissionDenied()
+        response = session_response(*issue_locked_session(locked, now))
+        response.data["partner"] = row.partner
+        return response
