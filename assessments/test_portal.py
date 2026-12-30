@@ -3,7 +3,7 @@ import json
 import os
 import time
 from unittest.mock import patch
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIRequestFactory
 from .portal import PortalTraffic, PortalLaunchTraffic
 from django.utils import timezone
@@ -43,6 +43,39 @@ class PortalTests(TestCase):
     def redeem(self, data):
         return self.client.post(self.base+"portal/redeem/", data, format="json")
 
+    def admit_device(self):
+        briefing = self.client.get(self.base+"session/").data
+        self.assertFalse(briefing["availability"]["can_start"])
+        code = briefing["hall"]["code"]
+        self.assertEqual(len(code), 8)
+        entry = self.send("roster").data["rows"][0]["entry"]
+        self.assertEqual(self.send("admit", entry=entry, officer=42, code=code).status_code, 200)
+        self.assertEqual(self.send("admit", entry=entry, officer=42, code=code).status_code, 400)
+        self.assertIn("hall_until", self.client.get(self.base+"session/").data)
+
+    def test_in_person_check_is_per_session_and_expires(self):
+        from .models import QuickExamSession
+        self.send("register")
+        self.assertEqual(self.redeem(self.send("launch").data).status_code, 200)
+        def start():
+            return self.client.post(self.base+"start/", {}, format="json")
+        self.assertEqual(start().status_code, 403)
+        self.assertFalse(Attempt.objects.filter(assessment=self.quick_assessment).exists())
+        self.assertEqual(self.send("admit", entry=99999, code="12345678", officer=42).status_code, 403)
+        self.admit_device()
+        QuickExamSession.objects.filter(hall_until__isnull=False).update(hall_until=timezone.now())
+        self.assertEqual(start().status_code, 403)
+        self.redeem(self.send("launch").data)
+        self.admit_device()
+        attempt = start().data["id"]
+        self.assertEqual(start().data["id"], attempt)
+        self.redeem(self.send("launch").data)
+        self.assertEqual(start().status_code, 403)
+        self.assertEqual(self.client.get(self.base+f"attempt/{attempt}/questions/").status_code, 403)
+        self.admit_device()
+        self.assertEqual(start().data["id"], attempt)
+        self.assertEqual(self.client.get(self.base+f"attempt/{attempt}/questions/").status_code, 200)
+
     def test_flow(self):
         self.assertEqual(self.send("register").data["state"], "registered")
         self.assertEqual(self.send("register").status_code, 200)
@@ -51,6 +84,7 @@ class PortalTests(TestCase):
         ticket = self.send("launch").data
         self.assertEqual(self.redeem(ticket).status_code, 200)
         self.assertEqual(self.redeem(ticket).status_code, 403)
+        self.admit_device()
         start = self.client.post(self.base+"start/", {}, format="json")
         self.assertEqual(start.status_code, 201, start.data)
         attempt = Attempt.objects.get(pk=start.data["id"])
@@ -123,5 +157,18 @@ class PortalTests(TestCase):
             self.assertNotIn("exam_code", rows[0])
             self.assertEqual(self.send("register").status_code, 200)
             self.assertEqual(self.redeem(self.send("launch").data).status_code, 200)
+            self.admit_device()
             self.assertEqual(self.client.post(self.base+"start/", {}, format="json").status_code, 201)
             self.assertEqual(self.send("catalogue").data["exams"], [])
+
+    @override_settings(EXAM_INTEGRITY_INTERRUPTION_LIMIT=1)
+    def test_supervised_attempt_keeps_integrity_enforcement(self):
+        self.send("register")
+        self.redeem(self.send("launch").data)
+        self.admit_device()
+        attempt = self.client.post(self.base+"start/", {}, format="json").data["id"]
+        response = self.client.post(self.base+f"attempt/{attempt}/integrity/",
+                                    {"signal": "page_hidden"}, format="json")
+        self.assertTrue(response.data["automatically_submitted"])
+        self.assertEqual(Attempt.objects.get(pk=attempt).status, "submitted")
+        self.assertIsNone(self.send("status").data["result"])
