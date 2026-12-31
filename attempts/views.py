@@ -124,7 +124,8 @@ class CandidateAttemptAccessMixin:
             if question_id is not None and not owned.attempt_questions.filter(question_id=question_id).exists():
                 raise NotFound()
             # Recheck live score visibility as well as session authorization.
-            if isinstance(data, dict) and "immediate_score" in data and not fresh.assessment.show_score_immediately:
+            if (isinstance(data, dict) and "immediate_score" in data
+                    and (fresh.assessment.dic_results_held or not fresh.assessment.show_score_immediately)):
                 data["immediate_score"] = None
             return Response(data)
         # Keep the portal runner's existing atomic locking/expiry behavior.

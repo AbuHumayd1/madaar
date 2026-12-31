@@ -32,7 +32,7 @@ def _candidate_visible(result, now=None):
     assessment = result.assessment
     if result.status != Result.Status.PUBLISHED or not result.published_at or not result.institution.is_active:
         return False
-    if assessment.result_visibility == assessment.ResultVisibility.HIDDEN:
+    if assessment.dic_results_held or assessment.result_visibility == assessment.ResultVisibility.HIDDEN:
         return False
     if assessment.result_visibility == assessment.ResultVisibility.SCHEDULED_RELEASE:
         return bool(assessment.end_at and now >= assessment.end_at)

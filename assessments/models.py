@@ -69,6 +69,9 @@ class Assessment(models.Model):
     security_level = models.CharField(max_length=16, choices=SecurityLevel.choices, default=SecurityLevel.STANDARD)
     result_visibility = models.CharField(max_length=24, choices=ResultVisibility.choices, default=ResultVisibility.HIDDEN)
     show_score_immediately = models.BooleanField(default=False)
+    # Separate from frozen assessment preparation, an explicit DIC admin hold
+    # suppresses individual candidate results even after a sitting has begun.
+    dic_results_held = models.BooleanField(default=False, editable=False)
     candidate_access = models.CharField(max_length=24, choices=CandidateAccess.choices, default=CandidateAccess.ASSIGNED_GROUP)
     review_allowed = models.BooleanField(default=False)
     result_release_mode = models.CharField(max_length=24, choices=ResultReleaseMode.choices, default=ResultReleaseMode.APPROVAL_REQUIRED)
@@ -169,6 +172,9 @@ class Assessment(models.Model):
         if not original and self.status != self.Status.DRAFT:
             raise ValidationError('Create a draft, attach its revisions, then approve the assessment.')
         if original:
+            # A stale preparation object must not accidentally undo a privacy hold.
+            if original.dic_results_held:
+                self.dic_results_held = True
             if original.is_combined != self.is_combined:
                 raise ValidationError({"is_combined": "Exam type is fixed at creation."})
             if original.is_combined and original.subject_id != self.subject_id:

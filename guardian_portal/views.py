@@ -241,7 +241,7 @@ class LearnerOverview(PrivateView):
         results = Result.objects.filter(institution=institution, candidate=candidate,
             assessment__institution=institution, assessment__subject__institution=institution,
             attempt__institution=institution, attempt__candidate=candidate, attempt__assessment=F("assessment"),
-            status="published", published_at__isnull=False).filter(
+            status="published", published_at__isnull=False, assessment__dic_results_held=False).filter(
             Q(assessment__result_visibility="after_submission") |
             Q(assessment__result_visibility="scheduled_release", assessment__end_at__lte=timezone.now())
         ).select_related("assessment__subject", "institution", "attempt").order_by("-published_at", "-pk")
