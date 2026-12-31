@@ -23,6 +23,7 @@ from results.models import Result, ResultQuestion
 from candidates.models import Candidate
 from tenants.models import InstitutionMembership
 from institutions.permissions import is_platform_administrator
+from .dic_reinstatement import reinstatement_offer, reinstate, REASONS
 from .hall import admit, manage_shared_hall, pending_code, require_shared_code_for_identity, SharedHallError
 from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration, QuickPublication
 from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier, configure_quick_access
@@ -312,8 +313,12 @@ def private_assessment_roster(partner, exam, *, breakdown=False):
             "result", "grading_job").annotate(invalid_grade=Exists(ResultQuestion.objects.filter(
                 result__attempt_id=OuterRef("pk"), status=ResultQuestion.Status.INVALID
             ))).order_by("attempt_number")
-    latest = {attempt.candidate_id: attempt for attempt in attempts}
+    latest, counts = {}, {}
+    for attempt in attempts:
+        latest[attempt.candidate_id] = attempt
+        counts[attempt.candidate_id] = counts.get(attempt.candidate_id, 0) + 1
     roster = []
+    reinstatable = partner == "dic" and exam.dic_results_held and portal_only(partner, exam)
     graded = {}
     grade_rows = {}
     if breakdown:
@@ -342,6 +347,10 @@ def private_assessment_roster(partner, exam, *, breakdown=False):
                   "name": (candidate.first_name + " " + candidate.last_name).strip(),
                   "state": state, "result": result,
                   "result_status": grade.status if grade else None}
+        if reinstatable and attempt and not attempt.invalid_grade:
+            offer = reinstatement_offer(attempt, exam, counts.get(candidate.pk, 0), grade, job)
+            if offer:
+                record["reinstatement"] = offer
         if breakdown:
             record["question_marks"] = None
             if result is not None:
@@ -376,7 +385,7 @@ def set_result_policy(partner, exam, actor, officer, operation):
 
 
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code", "assessment_roster", "result_policy", "exam_only_enter"])
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code", "assessment_roster", "result_policy", "exam_only_enter", "reinstate"])
     shared_hall = serializers.BooleanField(required=False, default=False)
     breakdown = serializers.BooleanField(required=False, default=False)
     operation = serializers.ChoiceField(choices=["status", "open", "rotate", "close", "hold"], required=False, default="status")
@@ -387,6 +396,9 @@ class Command(serializers.Serializer):
     exam = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     subject = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
     name = serializers.CharField(max_length=200, required=False)
+    expected_attempt = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
+    reason = serializers.ChoiceField(choices=REASONS, required=False)
+    confirmed = serializers.BooleanField(required=False, default=False)
 
 
 class PortalTraffic(SimpleRateThrottle):
@@ -431,12 +443,19 @@ class PortalExchange(APIView):
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
-        if action in ("access", "enter", "retire", "hall_code", "assessment_roster", "result_policy", "exam_only_enter") and (partner != "dic" or not catalogue_floor(partner, config)):
+        if action in ("access", "enter", "retire", "hall_code", "assessment_roster", "result_policy", "exam_only_enter", "reinstate") and (partner != "dic" or not catalogue_floor(partner, config)):
             raise PermissionDenied()
         if action == "exam_only_enter":
             if not subject or not data.get("name") or not data.get("hall_code"):
                 raise PermissionDenied("Check the camper ID and hall code.")
             return Response(exam_only_enter(partner, exam, actor, subject, data["name"], data["hall_code"]),
+                            headers={"Cache-Control": "no-store, private"})
+        if action == "reinstate":
+            if not all(data.get(k) for k in ("entry", "expected_attempt", "officer", "reason", "confirmed")):
+                raise PermissionDenied("Confirm the camper and reason in person.")
+            return Response(reinstate(partner, exam, actor, entry=data["entry"],
+                                      expected_attempt=data["expected_attempt"], officer=data["officer"],
+                                      reason=data["reason"], confirmed=data["confirmed"]),
                             headers={"Cache-Control": "no-store, private"})
         if action in ("assessment_roster", "result_policy"):
             if not data.get("officer"):
