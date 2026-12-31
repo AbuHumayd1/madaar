@@ -1,5 +1,5 @@
 from datetime import timedelta
-from .hall import supervised, admitted
+from .hall import supervised, admitted, SharedHallError
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
@@ -149,34 +149,49 @@ def session_summary(context):
     }
 
 
+def session_payload(context):
+    data = session_summary(context)
+    if supervised(context.assessment):
+        session = context.quick_session
+        availability = data["availability"]
+        active_id = availability["active_attempt_id"]
+        if (availability["can_start"] or availability["can_resume"]) and not (
+                active_id and session.hall_attempt == active_id):
+            if session.shared_hall:
+                data["hall"] = {"mode": "shared"}
+                availability.update(can_start=False, can_resume=False, active_attempt_id=None)
+            elif admitted(session):
+                data["hall_until"] = session.hall_until
+            else:
+                available = session.created_at + timedelta(minutes=10) > timezone.now()
+                data["hall"] = {"code": session.hall_code if available else ""}
+                availability.update(can_start=False, can_resume=False, active_attempt_id=None)
+    return data
+
 class QuickSessionView(QuickProtectedView):
     def get(self, request):
         context = validate_quick_read_context(request.auth)
-        data = session_summary(context)
-        if supervised(context.assessment):
-            session = context.quick_session
-            availability = data["availability"]
-            active_id = availability["active_attempt_id"]
-            if (availability["can_start"] or availability["can_resume"]) and not (
-                    active_id and session.hall_attempt == active_id):
-                if admitted(session):
-                    data["hall_until"] = session.hall_until
-                else:
-                    available = session.created_at + timedelta(minutes=10) > timezone.now()
-                    data["hall"] = {"code": session.hall_code if available else ""}
-                    availability.update(can_start=False, can_resume=False, active_attempt_id=None)
+        data = session_payload(context)
         validate_quick_read_context(context)
         return Response(data)
+
+
+class QuickStartInput(StrictInputSerializer):
+    hall_code = serializers.RegexField(r"\A[0-9]{5}\Z", required=False, write_only=True, trim_whitespace=False)
 
 
 class QuickStartView(QuickProtectedView):
     throttle_scope = "attempt_start"
 
     def post(self, request):
-        serializer = StrictInputSerializer(data=request.data)
+        serializer = QuickStartInput(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if "hall_code" in serializer.validated_data and not request.auth.quick_session.shared_hall:
+            raise ValidationError("This field is not accepted.")
         try:
-            attempt, created = start_access_attempt(request.auth)
+            attempt, created = start_access_attempt(request.auth, hall_code=serializer.validated_data.get("hall_code"))
+        except SharedHallError as error:
+            return Response(error.detail, status=error.status_code)
         except (PermissionDenied, ValidationError, NotFound) as error:
             reason = assessment_unavailability_reason(error)
             return Response({"detail": AVAILABILITY_MESSAGES[reason], "reason": reason}, status=error.status_code)

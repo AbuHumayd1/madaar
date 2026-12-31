@@ -3,6 +3,16 @@ export function savedTheme(storage) {
   try { const value = (storage === undefined ? globalThis.localStorage : storage)?.getItem(THEME_KEY); return ['light', 'dark'].includes(value) ? value : null } catch { return null }
 }
 export function initialTheme(environment = globalThis) {
+  try {
+    if (environment.location?.pathname === '/take-exam/portal') {
+      const supplied = new URLSearchParams(environment.location.search).get('theme')
+      if (['light', 'dark'].includes(supplied)) return supplied
+    }
+    if (environment.location?.pathname.startsWith('/take-exam/') && environment.sessionStorage?.getItem('portalReturn') === 'dic') {
+      const tabTheme = environment.sessionStorage.getItem('madaar.portalTheme')
+      if (['light', 'dark'].includes(tabTheme)) return tabTheme
+    }
+  } catch { /* Storage access can be disabled. */ }
   let preference
   try { preference = savedTheme(environment.localStorage) } catch { /* Storage access can be disabled. */ }
   return preference || 'light'

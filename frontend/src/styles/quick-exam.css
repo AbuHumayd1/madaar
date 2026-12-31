@@ -105,3 +105,15 @@
   .quick-exam-header__actions { justify-content: space-between; }
   .quick-client-notice__actions > .button { width: 100%; }
 }
+
+.quick-exam-layout:has(.shared-hall-panel) .quick-exam-header { grid-template-columns: minmax(0,1fr) auto; }
+.shared-hall-panel { max-width: 27rem; margin-block: clamp(1rem, 6vh, 4rem); padding: clamp(1.4rem, 4vw, 2rem); border: 0; box-shadow: 0 12px 42px rgb(23 36 32 / 8%); }
+.shared-hall-panel h1 { margin: .4rem 0; line-height: 1.2; font-size: clamp(1.25rem, 3vw, 1.6rem); }
+.shared-hall-eyebrow,.shared-hall-help,.shared-hall-integrity { font-size: .875rem; color: var(--color-muted); }
+.shared-hall-candidate { margin: .45rem 0; font-weight: 600; }
+.shared-hall-panel .quick-exam-form { gap: .55rem; margin-block: 1.4rem 1rem; }
+.shared-hall-help { margin: 0; }
+.shared-hall-panel input { text-align: center; font-variant-numeric: tabular-nums; letter-spacing: .35em; font-size: 1.4rem; min-height: 3.25rem; background: var(--surface, white); color: var(--text, var(--color-brand-dark)); }
+.shared-hall-panel .button { min-height: 3rem; width: 100%; justify-content: center; }
+.shared-hall-back { display: flex; text-decoration: none; }
+@media (max-width: 480px) { .quick-exam-layout:has(.shared-hall-panel) .quick-exam-header { grid-template-columns: 1fr auto; gap: .5rem; }.shared-hall-panel { margin-block: .75rem; } }

@@ -25,6 +25,8 @@ class QuickExamConfiguration(models.Model):
     exam_code = models.CharField(max_length=32, unique=True)
     enabled = models.BooleanField(default=False)
     session_version = models.PositiveIntegerField(default=1)
+    hall_nonce = models.CharField(max_length=64, blank=True, default="", editable=False)
+    hall_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -89,6 +91,7 @@ class QuickExamCredential(models.Model):
 
 
 class QuickExamSession(models.Model):
+    shared_hall = models.BooleanField(default=False, editable=False)
     hall_code = models.CharField(max_length=8, blank=True, default="", editable=False)
     hall_until = models.DateTimeField(null=True, blank=True, editable=False)
     hall_attempt = models.PositiveBigIntegerField(null=True, blank=True, editable=False)

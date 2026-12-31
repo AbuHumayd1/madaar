@@ -96,6 +96,9 @@ jobs:
           pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
           python manage.py shell -c 'from exam_readiness.ci_browser import seed; seed()'
+          python -m assessments.shared_hall_browser seed
+          export MADAAR_PORTALS="$(python -c 'import json; print(json.load(open("/tmp/madaar-shared-hall-browser.json"))["MADAAR_PORTALS"])')"
+          export MADAAR_PORTAL_CATALOGUES="$(python -c 'import json; print(json.load(open("/tmp/madaar-shared-hall-browser.json"))["MADAAR_PORTAL_CATALOGUES"])')"
           python manage.py runserver localhost:8000 --noreload >/tmp/madaar-browser-api.log 2>&1 &
           api=$!
           npm --prefix frontend run dev -- --host localhost --port 5173 --strictPort >/tmp/madaar-browser-web.log 2>&1 &
@@ -105,6 +108,7 @@ jobs:
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/
           python -m exam_readiness.ci_browser
           python frontend/tests/paper_wizard_browser.py http://localhost:5173 native
+          python -m assessments.shared_hall_browser run
       - name: Run full test suite on PostgreSQL
         if: ${{ !cancelled() && (success() || steps.readiness_browser.outcome == 'failure') }}
         run: python manage.py test --noinput --verbosity 1
