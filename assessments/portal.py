@@ -23,7 +23,7 @@ from results.models import Result, ResultQuestion
 from candidates.models import Candidate
 from tenants.models import InstitutionMembership
 from institutions.permissions import is_platform_administrator
-from .hall import admit, manage_shared_hall, pending_code
+from .hall import admit, manage_shared_hall, pending_code, require_shared_code_for_identity, SharedHallError
 from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration, QuickPublication
 from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier, configure_quick_access
 from .quick_sessions import _context, _locked_credential, issue_locked_session, token_digest
@@ -206,6 +206,64 @@ def register(partner, exam, actor, subject, name, *, direct=False):
     schedule_registration(exam, actor, partner)
 
 
+def issue_portal_ticket(row, *, shared_hall=False):
+    ticket = secrets.token_urlsafe(32)
+    PortalRegistration.objects.filter(pk=row.pk).update(ticket_hash=token_digest(ticket),
+        expires=timezone.now()+timedelta(seconds=60), ticket_shared_hall=shared_hall,
+        credential_version=row.credential.version,
+        configuration_version=row.credential.configuration.session_version)
+    return {"ticket": ticket}
+
+
+@transaction.atomic
+def exam_only_enter(partner, exam, actor, subject, name, hall_code):
+    """Dawana verifies the camper's class and identity; Madaar verifies the hall.
+
+    A successful request only creates/reuses the original signed portal subject
+    and a short-lived ticket. Starting/resuming remains the ordinary guarded
+    Quick Exam endpoint. This never creates a user or a Camper Portal session.
+    """
+    denied = PermissionDenied("Check the camper ID and hall code.")
+    _institution_barrier(exam.pk)
+    exam = Assessment.objects.select_for_update().get(pk=exam.pk, institution=exam.institution)
+    config = QuickExamConfiguration.objects.select_for_update().filter(assessment=exam).first()
+    if not config or not exam.dic_results_held or not portal_only(partner, exam):
+        raise denied
+    # Stable opaque subject throttling applies even before a credential exists.
+    # Shared exam/deployment budgets and nonce rotation are the same as start.
+    try:
+        require_shared_code_for_identity(config, hall_code, f"subject:{exam.pk}:{subject}")
+    except SharedHallError as error:
+        if error.status_code == 429:
+            raise
+        raise denied from None
+
+    now = timezone.now()
+    row = registrations(partner, exam).filter(subject=subject).first()
+    if not row:
+        if not direct_available(partner, exam) or exam.start_at > now:
+            raise denied
+        try:
+            register(partner, exam, actor, subject, name, direct=True)
+        except (ModelError, ValidationError, PermissionDenied):
+            raise denied from None
+        row = registrations(partner, exam).filter(subject=subject).first()
+        # First registration may have transitioned the approved paper to scheduled.
+        exam.refresh_from_db(fields=["status"])
+    if not row or exam.status == "archived" or not _credential_valid(row.credential, now):
+        raise denied
+    attempts = Attempt.objects.filter(assessment=exam, institution=exam.institution,
+                                      candidate_id=row.credential.candidate_id)
+    active = attempts.filter(status=Attempt.Status.IN_PROGRESS, expires_at__gt=now).exists()
+    if active:
+        if not exam.resume_allowed:
+            raise denied
+    elif (not direct_available(partner, exam) or exam.start_at > now or
+            attempts.count() >= exam.attempt_limit):
+        raise denied
+    return issue_portal_ticket(row, shared_hall=True)
+
+
 def status(row, attempt):
     state = "registered"
     result = None
@@ -318,13 +376,14 @@ def set_result_policy(partner, exam, actor, officer, operation):
 
 
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code", "assessment_roster", "result_policy"])
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code", "assessment_roster", "result_policy", "exam_only_enter"])
     shared_hall = serializers.BooleanField(required=False, default=False)
     breakdown = serializers.BooleanField(required=False, default=False)
     operation = serializers.ChoiceField(choices=["status", "open", "rotate", "close", "hold"], required=False, default="status")
     entry = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     officer = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     code = serializers.RegexField(r"^[0-9]{8}$", required=False)
+    hall_code = serializers.RegexField(r"\A[0-9]{5}\Z", required=False, trim_whitespace=False, write_only=True)
     exam = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     subject = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
     name = serializers.CharField(max_length=200, required=False)
@@ -372,8 +431,13 @@ class PortalExchange(APIView):
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
-        if action in ("access", "enter", "retire", "hall_code", "assessment_roster", "result_policy") and (partner != "dic" or not catalogue_floor(partner, config)):
+        if action in ("access", "enter", "retire", "hall_code", "assessment_roster", "result_policy", "exam_only_enter") and (partner != "dic" or not catalogue_floor(partner, config)):
             raise PermissionDenied()
+        if action == "exam_only_enter":
+            if not subject or not data.get("name") or not data.get("hall_code"):
+                raise PermissionDenied("Check the camper ID and hall code.")
+            return Response(exam_only_enter(partner, exam, actor, subject, data["name"], data["hall_code"]),
+                            headers={"Cache-Control": "no-store, private"})
         if action in ("assessment_roster", "result_policy"):
             if not data.get("officer"):
                 raise PermissionDenied()
@@ -414,14 +478,8 @@ class PortalExchange(APIView):
             row = registrations(partner, exam).filter(subject=subject).first()
             if not row or exam.status == "archived" or not _credential_valid(row.credential, timezone.now()):
                 raise PermissionDenied()
-            ticket = secrets.token_urlsafe(32)
-            PortalRegistration.objects.filter(pk=row.pk).update(ticket_hash=token_digest(ticket),
-                expires=timezone.now()+timedelta(seconds=60),
-                ticket_shared_hall=bool(partner == "dic" and catalogue_floor(partner, config)
-                                        and data["shared_hall"]),
-                credential_version=row.credential.version,
-                configuration_version=row.credential.configuration.session_version)
-            payload = {"ticket": ticket}
+            payload = issue_portal_ticket(row, shared_hall=bool(
+                partner == "dic" and catalogue_floor(partner, config) and data["shared_hall"]))
         else:
             if action == "register":
                 if not data.get("name"):

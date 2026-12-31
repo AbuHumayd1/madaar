@@ -7,6 +7,7 @@ import Button from '../../components/common/Button.jsx'
 import StudentExamPage from '../student/StudentExamPage.jsx'
 import { PublicLanguageSwitcher, PublicLocaleProvider, PublicLocaleTree, usePublicLocale } from '../../context/PublicLocaleContext.jsx'
 import { apiFetch } from '../../services/api.js'
+import { DIC_EXAM_MARKER, dicExamId, dicExamPath, requestDicExamTicket, validDicCredentials } from '../../services/dicExamEntry.js'
 import { clearQuickAttempt, createExamAdapter, endQuickAccess, endQuickAccessBeforeStart, getQuickAttemptPath, loadQuickAccess, validateQuickAccess, rememberQuickAttempt, startQuickAccess, verifyQuickAccess } from '../../services/examAdapters.js'
 import { quickExamTranslate } from '../../utils/quickExamLocale.js'
 import { createQuickTabOwner } from '../../utils/quickTabOwnership.js'
@@ -18,6 +19,10 @@ const AccessContext = createContext(null)
 // persist candidate information in history, storage, or a service worker.
 let launchSession = null
 const failure = 'We could not complete this request. Check your connection and try again.'
+function quickReturnPath() {
+  try { return dicExamPath(sessionStorage.getItem(DIC_EXAM_MARKER)) || '/take-exam' }
+  catch { return '/take-exam' }
+}
 const expired = 'Your access has expired. Verify your details again to continue.'
 export function quickVerificationError(error) {
   return error.status === 401 && error.data?.detail === 'The exam details or access credentials are incorrect.'
@@ -65,18 +70,18 @@ export function QuickClientNotice({ t = text => text, expiredAccess = false, ina
   return <section className="quick-client-notice" role="alert">
     <h1>{t(expiredAccess ? 'Examination access unavailable' : inactive ? 'This page is no longer the active examination tab.' : 'This examination is already open in another tab.')}</h1>
     <p>{t(expiredAccess ? 'Your examination access is no longer available. It may have been opened elsewhere. Verify your details again to continue.' : inactive ? 'This page cannot make changes. Continue here to recover the same attempt with its original deadline.' : 'This page cannot make changes while another tab is active. You can take over and continue the same attempt with its existing deadline.')}</p>
-    <div className="quick-client-notice__actions"><Button as={Link} to="/take-exam" variant="outline">{t('Return to exam access')}</Button>{!expiredAccess && onTakeover && <Button onClick={onTakeover} loading={busy}>{t('Take over this exam')}</Button>}</div>
+    <div className="quick-client-notice__actions"><Button as={Link} to={quickReturnPath()} variant="outline">{t('Return to exam access')}</Button>{!expiredAccess && onTakeover && <Button onClick={onTakeover} loading={busy}>{t('Take over this exam')}</Button>}</div>
   </section>
 }
 
-export function QuickExamFrame({ session, live = false, complete = false, t = text => text, endBusy, endError, onEnd, children }) {
+export function QuickExamFrame({ session, live = false, complete = false, dicEntry = false, t = text => text, endBusy, endError, onEnd, children }) {
   const candidate = session?.candidate
   const sharedEntry = session?.hall?.mode === 'shared'
   return <div className={`quick-exam-layout${live ? ' quick-exam-layout--live public-layout--exam' : ''}`}>
     {!live && <header className="quick-exam-header">
-      <div className="quick-exam-header__brand"><span className="wordmark__mark" aria-hidden="true"><MadaarMark /></span><span>{session && typeof window !== 'undefined' && window.sessionStorage?.getItem('portalReturn') === 'dic' ? 'Dawana · Powered by Madaar' : t('Powered by Madaar')}</span></div>
+      <div className="quick-exam-header__brand"><span className="wordmark__mark" aria-hidden="true"><MadaarMark /></span><span>{(dicEntry || (session && typeof window !== 'undefined' && (window.sessionStorage?.getItem('portalReturn') === 'dic' || quickReturnPath() !== '/take-exam'))) ? 'Dawana · Powered by Madaar' : t('Powered by Madaar')}</span></div>
       {session && !sharedEntry && <div className="quick-exam-header__context"><strong dir="auto">{session.assessment.title}</strong><span dir="auto">{[candidate.first_name, candidate.last_name].filter(Boolean).join(' ')} <bdi>{candidate.candidate_id}</bdi></span></div>}
-      <div className="quick-exam-header__actions"><ThemeSwitch locale={t('Take an Exam') === 'Take an Exam' ? 'en' : 'ar'} />{!sharedEntry && <PublicLanguageSwitcher />}{session && !sharedEntry && !complete && session.availability.state !== 'in_progress' && <Button variant="outline" loading={endBusy} onClick={onEnd}>{t('End Session')}</Button>}</div>
+      <div className="quick-exam-header__actions"><ThemeSwitch locale={t('Take an Exam') === 'Take an Exam' ? 'en' : 'ar'} />{!sharedEntry && !dicEntry && <PublicLanguageSwitcher />}{session && !sharedEntry && !complete && session.availability.state !== 'in_progress' && <Button variant="outline" loading={endBusy} onClick={onEnd}>{t('End Session')}</Button>}</div>
     </header>}
     <main className={live ? 'public-main' : 'quick-exam-main'}>{endError && <p role="alert">{endError}</p>}{children}</main>
   </div>
@@ -109,7 +114,7 @@ function AccessGate({ children }) {
   if (loading) return <p className="quick-exam-status" role="status">{t('Loading examination information...')}</p>
   if (error) return <section className="quick-exam-panel"><p role="alert">{t(failure)}</p><Button onClick={refresh}>{t('Retry')}</Button></section>
   if (!session && typeof window !== 'undefined' && sessionStorage.getItem('portalReturn') === 'dic') return <section className="quick-exam-panel"><h1>Exam link expired</h1><a className="button button--primary" href={camperHome}>Return to Camper Portal</a></section>
-  if (!session) { clearQuickAttempt(); return <Navigate to="/take-exam" replace state={{ reverify: true, accessLost: true }} /> }
+  if (!session) { clearQuickAttempt(); return <Navigate to={quickReturnPath()} replace state={{ reverify: true, accessLost: true }} /> }
   return children
 }
 
@@ -131,7 +136,7 @@ export function QuickEntryPage() {
     setBusy(true); setError('')
     try {
       await verifyQuickAccess(apiFetch, { exam_code: String(data.get('exam_code')), candidate_id: String(data.get('candidate_id')), pin: String(data.get('pin')) })
-      sessionStorage.removeItem("portalReturn"); form.reset(); navigate('/take-exam/instructions')
+      sessionStorage.removeItem("portalReturn"); sessionStorage.removeItem(DIC_EXAM_MARKER); form.reset(); navigate('/take-exam/instructions')
     } catch (requestError) { setError(t(quickVerificationError(requestError))) }
     finally { setBusy(false) }
   }
@@ -148,6 +153,81 @@ export function QuickEntryPage() {
       <QuickCredentialForm t={t} busy={busy} error={error} onSubmit={verify} />
     </div>
   </section>
+}
+
+function DICExamEntry() {
+  const t = useCopy(); const navigate = useNavigate(); const { search } = useLocation()
+  const exam = dicExamId(new URLSearchParams(search).get('exam'))
+  const { owner } = useQuickClient()
+  const active = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function enter(event) {
+    event.preventDefault()
+    if (!exam || !owner || active.current) return
+    const form = event.currentTarget
+    const values = new FormData(form)
+    const camperId = String(values.get('camper_id') || '').trim().toUpperCase()
+    const hallCode = String(values.get('hall_code') || '')
+    // Retain the code only in this submit call, never in storage, navigation,
+    // retry state or the address bar.
+    form.elements.hall_code.value = ''
+    if (!validDicCredentials(camperId, hallCode)) {
+      setError('Check your camper ID and hall code.'); return
+    }
+    active.current = true
+    setBusy(true); setError('')
+    try {
+      if (!await owner.claim()) {
+        setError('An examination is already open in another tab. Return to that tab.'); return
+      }
+      const ticket = await owner.request((_, options) => requestDicExamTicket(globalThis.fetch,
+        { exam, camperId, hallCode }, options.signal), 'dic-exam-entry')
+      const request = (path, options) => owner.request(apiFetch, path, options)
+      const data = await request('quick-exam/portal/redeem/', { method: 'POST', body: { ticket } })
+      const context = validateQuickAccess(data.session)
+      if (data.verified !== true || data.partner !== 'dic' || context.assessment.id !== exam ||
+          context.hall?.mode !== 'shared') throw new Error('Unexpected exam entry response.')
+      clearQuickAttempt()
+      launchSession = null
+      sessionStorage.removeItem('portalReturn')
+      sessionStorage.removeItem('madaar.portalTheme')
+      sessionStorage.setItem(DIC_EXAM_MARKER, String(exam))
+      const attempt = await startQuickAccess(request, hallCode)
+      form.reset()
+      if (owner.isOwner()) navigate(`/take-exam/attempt/${attempt.id}`, { replace: true })
+    } catch (requestError) {
+      owner.release()
+      if (requestError.status === 429) setError('Too many attempts. Wait a little or ask your invigilator.')
+      else if ([400, 401, 403, 404].includes(requestError.status)) setError('Check your camper ID and hall code.')
+      else setError('Exam entry unavailable. Check your connection or ask your invigilator.')
+    } finally { active.current = false; setBusy(false) }
+  }
+
+  return <QuickExamFrame dicEntry t={t}>
+    <section className="quick-exam-panel shared-hall-panel" aria-labelledby="dic-entry-title">
+      <p className="shared-hall-eyebrow">DIC examination</p>
+      <h1 id="dic-entry-title">Start your exam</h1>
+      {exam ? <form className="quick-exam-form" onSubmit={enter}>
+        <label htmlFor="dic-camper-id">Camper ID</label>
+        <input id="dic-camper-id" name="camper_id" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+          placeholder="DIC-2026-XXXXXXXXXX" maxLength={19} required dir="ltr" disabled={busy}
+          aria-invalid={Boolean(error)} aria-describedby={error ? 'dic-entry-error' : undefined} />
+        <label htmlFor="dic-hall-code">Hall code</label>
+        <input id="dic-hall-code" name="hall_code" autoComplete="off" inputMode="numeric" pattern="[0-9]{5}"
+          maxLength={5} required dir="ltr" disabled={busy} aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'dic-entry-error' : undefined} />
+        {error && <p role="alert" id="dic-entry-error">{error}</p>}
+        <Button loading={busy} type="submit" disabled={!owner}>Start exam</Button>
+      </form> : <p role="alert">This exam link is incomplete. Ask your invigilator for the current link.</p>}
+      <p className="shared-hall-integrity">Your timer begins when you enter. Stay on the examination screen.</p>
+    </section>
+  </QuickExamFrame>
+}
+
+export function DICExamEntryPage() {
+  return <PublicLocaleProvider><PublicLocaleTree><DICExamEntry /></PublicLocaleTree></PublicLocaleProvider>
 }
 
 const availabilityLabels = { available: 'Ready to start', in_progress: 'Resume available', upcoming: 'Not yet available', ended: 'Examination window ended', attempt_limit_reached: 'No attempts remaining', unavailable: 'Examination unavailable' }
@@ -278,7 +358,7 @@ function Completion() {
   const check = useCallback(async (polling = false) => {
     if (!polling) setError('')
     try { const attempt = await apiFetch('quick-exam/attempt/'); if (['submitted', 'expired'].includes(attempt.status)) { setStatus(attempt.status); setScore(attempt.immediate_score); setGradingStatus(attempt.grading_status); return attempt } else navigate('/take-exam/instructions', { replace: true }) }
-    catch (requestError) { if (requestError.status === 401) navigate('/take-exam', { replace: true, state: { reverify: true } }); else if (requestError.status === 404) navigate('/take-exam/instructions', { replace: true }); else if (!polling) setError(t(failure)); throw requestError }
+    catch (requestError) { if (requestError.status === 401) navigate(quickReturnPath(), { replace: true, state: { reverify: true } }); else if (requestError.status === 404) navigate('/take-exam/instructions', { replace: true }); else if (!polling) setError(t(failure)); throw requestError }
   }, [navigate, t])
   useEffect(() => { check().catch(() => {}) }, [check])
   const pendingGrading = isGradingPending(gradingStatus)
@@ -299,7 +379,7 @@ export function QuickAttemptNavigationGuard() {
     if (!match || pathname === path) return
     if (!quickClient?.isOwner()) { clearQuickAttempt(); return }
     const owner = quickClient
-    const api = createExamAdapter((route, options) => owner.request(apiFetch, route, options), { mode: 'quick', onAccessExpired: () => { clearQuickAttempt(); navigate('/take-exam', { replace: true, state: { reverify: true, accessLost: true } }) } })
+    const api = createExamAdapter((route, options) => owner.request(apiFetch, route, options), { mode: 'quick', onAccessExpired: () => { clearQuickAttempt(); navigate(quickReturnPath(), { replace: true, state: { reverify: true, accessLost: true } }) } })
     api.recordAttemptIntegrity(match[1], 'navigation_attempt').then(state => {
       if (state.attempt_status && state.attempt_status !== 'in_progress') { clearQuickAttempt(); navigate('/take-exam/complete', { replace: true }); return }
       window.dispatchEvent(new CustomEvent('attempt-integrity-updated', { detail: { attemptId: match[1], accessMode: 'quick', state } }))
@@ -312,6 +392,11 @@ export function QuickAttemptNavigationGuard() {
 const camperHome = 'https://dawanaislamicfoundation.org/dic/participant/'
 function leaveExam(navigate) {
   clearQuickAttempt()
+  const direct = dicExamPath(sessionStorage.getItem(DIC_EXAM_MARKER))
+  sessionStorage.removeItem(DIC_EXAM_MARKER)
+  if (direct) {
+    navigate(direct, { replace: true }); return
+  }
   if (sessionStorage.getItem('portalReturn') === 'dic') {
     sessionStorage.removeItem('portalReturn')
     sessionStorage.removeItem('madaar.portalTheme')
@@ -334,6 +419,7 @@ export function PortalLaunch() {
     apiFetch('quick-exam/portal/redeem/', { method: 'POST', body: { ticket } })
       .then(data => {
         clearQuickAttempt()
+        sessionStorage.removeItem(DIC_EXAM_MARKER)
         if (data.partner === 'dic') {
           sessionStorage.setItem('portalReturn', 'dic')
           if (['light', 'dark'].includes(suppliedTheme)) sessionStorage.setItem('madaar.portalTheme', suppliedTheme)
