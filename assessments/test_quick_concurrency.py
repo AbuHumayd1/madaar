@@ -106,14 +106,14 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assertEqual(self.while_paused(holder, other), self.candidates[1].pk)
 
     def test_different_candidate_start_progresses_while_first_copies_questions(self):
-        original = AttemptQuestion.objects.create
+        original = AttemptQuestion.objects.bulk_create
 
         def holder(pause):
-            def create(**kwargs):
-                if kwargs["attempt"].candidate_id == self.candidates[0].pk:
+            def create(rows, **kwargs):
+                if rows and rows[0].attempt.candidate_id == self.candidates[0].pk:
                     pause()
-                return original(**kwargs)
-            with patch("attempts.services.AttemptQuestion.objects.create", side_effect=create):
+                return original(rows, **kwargs)
+            with patch("attempts.services.AttemptQuestion.objects.bulk_create", side_effect=create):
                 self.start(0)
 
         second, created = self.while_paused(holder, lambda: self.start(1))
@@ -190,17 +190,14 @@ class QuickExecutionLockTests(TransactionTestCase):
 
     def test_marking_failure_rolls_back_completion_and_all_result_rows(self):
         attempt = self.start(0)[0]
-        original = ResultQuestion.objects.update_or_create
-        calls = 0
+        original = ResultQuestion.objects.bulk_create
 
-        def fail(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            if calls == 2:
-                raise RuntimeError("Injected marking failure")
-            return original(*args, **kwargs)
+        def fail(rows, *args, **kwargs):
+            self.assertGreater(len(rows), 1)
+            original(rows[:1], *args, **kwargs)
+            raise RuntimeError("Injected marking failure")
 
-        with patch("results.services.ResultQuestion.objects.update_or_create", side_effect=fail):
+        with patch("results.services.ResultQuestion.objects.bulk_create", side_effect=fail):
             with self.assertRaisesMessage(RuntimeError, "Injected marking failure"):
                 with transaction.atomic():
                     owned = lock_access_attempt(resolve_session(token=self.tokens[0]), attempt.pk)
@@ -384,13 +381,13 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assert_lifecycle_writer_first_rejects_start(archive, "not_open")
 
     def test_revision_and_option_content_remain_immutable_during_snapshot_copy(self):
-        original = AttemptQuestion.objects.create
+        original = AttemptQuestion.objects.bulk_create
 
         def holder(pause):
-            def create(**kwargs):
+            def create(rows, **kwargs):
                 pause()
-                return original(**kwargs)
-            with patch("attempts.services.AttemptQuestion.objects.create", side_effect=create):
+                return original(rows, **kwargs)
+            with patch("attempts.services.AttemptQuestion.objects.bulk_create", side_effect=create):
                 self.start(0)
 
         def immutable_writer():
@@ -444,17 +441,18 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.quick_assessment.show_score_immediately = True
         attempt_tests.save_prepared_fixture(self.quick_assessment, update_fields={"show_score_immediately"})
         attempt = self.start(0)[0]
-        original = ResultQuestion.objects.update_or_create
+        original = ResultQuestion.objects.bulk_create
 
         def holder(pause):
-            def write(*args, **kwargs):
-                result = original(*args, **kwargs)
-                if kwargs["result"].attempt_id == attempt.pk:
+            def write(rows, *args, **kwargs):
+                if rows and rows[0].result.attempt_id == attempt.pk:
+                    first = original(rows[:1], *args, **kwargs)
                     # Acceptance is committed; Result and at least one detail
                     # are still uncommitted and must remain invisible.
                     pause()
-                return result
-            with patch("results.services.ResultQuestion.objects.update_or_create", side_effect=write):
+                    return first + original(rows[1:], *args, **kwargs)
+                return original(rows, *args, **kwargs)
+            with patch("results.services.ResultQuestion.objects.bulk_create", side_effect=write):
                 response = self.submit(0, attempt.pk)
                 self.assertEqual(response.status_code, 200, response.data)
                 self.grade(attempt.pk)
@@ -588,6 +586,31 @@ class QuickExecutionLockTests(TransactionTestCase):
         self.assertEqual(Result.objects.filter(attempt=attempt).count(), 1)
         self.assertEqual(ResultQuestion.objects.filter(result__attempt=attempt).count(), 3)
 
+
+    def test_cap5_autocommit_projections_are_fresh_without_transaction_roundtrips(self):
+        from attempts.services import read_access_attempt, recheck_access_attempt
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL consolidated committed projection")
+        attempt = self.start(0)[0]
+        self.assertTrue(connection.get_autocommit())
+        self.assertFalse(connection.in_atomic_block)
+        with CaptureQueriesContext(connection) as captured:
+            context = resolve_session(token=self.tokens[0], identity_only=True)
+            read = read_access_attempt(context, attempt.pk)
+            final = recheck_access_attempt(context, attempt.pk, question_id=self.mcq.pk)
+            self.assertEqual(read.assessment.title, self.quick_assessment.title)
+            self.assertEqual(read.assessment.duration_minutes, self.quick_assessment.duration_minutes)
+            self.assertEqual(read.assessment.assessment_type, self.quick_assessment.assessment_type)
+            self.assertEqual(final.assessment.show_score_immediately, self.quick_assessment.show_score_immediately)
+        sql = [row["sql"].lstrip() for row in captured]
+        self.assertEqual(len(sql), 3)
+        self.assertTrue(all(statement.upper().startswith("SELECT") for statement in sql))
+        self.assertTrue(all("pin_hash" not in statement for statement in sql))
+        self.assertTrue(connection.get_autocommit())
+        logout_session(self.tokens[0])
+        for operation in (read_access_attempt, recheck_access_attempt):
+            with self.assertRaises(AuthenticationFailed):
+                operation(context, attempt.pk)
 
     def test_cap5_read_boundary_refuses_an_outer_production_transaction(self):
         from attempts.services import read_access_attempt

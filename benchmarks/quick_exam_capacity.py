@@ -36,6 +36,7 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SAMPLES = 500000  # Hard bound; accommodates 100-candidate media/recovery traffic.
 PRODUCTION_HOSTS = frozenset({
     "madaar.pages.dev",
+    "madaar-api.onrender.com",
     "madaar-production.example.invalid",
 })
 OPERATIONS = frozenset({
@@ -302,6 +303,10 @@ class Sample:
     transport_error: object = None
     open_or_headers_ms: object = None
     body_read_decode_ms: object = None
+    ci_app_ms: object = None
+    ci_outside_app_ms: object = None
+    ci_entry_ms: object = None
+    ci_thread_cpu_ms: object = None
 
 
 class Metrics:
@@ -388,7 +393,7 @@ class Metrics:
                 "max_ms": round(max(values), 3),
             }
             result[operation]["stage_timings_ms"] = {}
-            for field_name in ("open_or_headers_ms", "body_read_decode_ms"):
+            for field_name in ("open_or_headers_ms", "body_read_decode_ms", "ci_app_ms", "ci_outside_app_ms", "ci_entry_ms", "ci_thread_cpu_ms"):
                 timings = [getattr(row, field_name) for row in rows if getattr(row, field_name) is not None]
                 result[operation]["stage_timings_ms"][field_name] = {
                     "samples": len(timings),
@@ -396,6 +401,12 @@ class Metrics:
                     "p95_ms": percentile(timings, 0.95),
                     "max_ms": max(timings) if timings else None,
                 }
+                if field_name == "ci_thread_cpu_ms" and timings:
+                    total = math.fsum(timings)
+                    result[operation]["stage_timings_ms"][field_name].update(
+                        min_ms=round(min(timings), 3), total_ms=round(total, 3),
+                        mean_ms=round(total / len(timings), 3),
+                    )
             if operation in {"attempt_start", "attempt_submit"}:
                 result[operation]["raw_ms"] = [round(value, 3) for value in values]
         return result
@@ -433,6 +444,8 @@ class Client:
             headers["X-CSRFToken"] = token
             headers["Content-Type"] = "application/json"
             encoded = json.dumps(body if body is not None else {}).encode("utf-8")
+        if self.target.rstrip("/") == "http://127.0.0.1:8765/api/v1":
+            headers["X-Madaar-CI-Sent-Ns"] = str(time.perf_counter_ns())
         request = urllib.request.Request(self.target + "/" + path, data=encoded, headers=headers, method=method)
         issued = time.monotonic()
         started = time.perf_counter()
@@ -441,6 +454,7 @@ class Client:
         csrf_over_limit = self.metrics.csrf_over_limit(self.confirmed_csrf_hourly_limit) if operation == "csrf_bootstrap" else False
         stage, diagnostic = "OPEN_OR_HEADERS", None
         headers_at, body_completed_at = None, None
+        app_ms = entry_ms = thread_cpu_ms = None
         try:
             try:
                 response = self.opener.open(request, timeout=self.timeout)
@@ -449,6 +463,18 @@ class Client:
             with response:
                 status = response.code
                 headers_at = time.perf_counter()
+                if self.target.rstrip("/") == "http://127.0.0.1:8765/api/v1":
+                    def read_timing(header):
+                        try:
+                            value = float(response.headers.get(header, ""))
+                            if math.isfinite(value) and 0 <= value <= self.timeout * 1000:
+                                return value
+                        except (ValueError, TypeError):
+                            pass
+                        return None
+                    app_ms = read_timing("X-Madaar-CI-App-Ms")
+                    entry_ms = read_timing("X-Madaar-CI-Entry-Ms")
+                    thread_cpu_ms = read_timing("X-Madaar-CI-Thread-CPU-Ms")
                 stage = "HEADERS_PROCESSING"
                 outcome = classify(status, operation, known_verify_over_limit=over_limit,
                                    retry_after=response.headers.get("Retry-After"), known_csrf_over_limit=csrf_over_limit)
@@ -485,7 +511,9 @@ class Client:
         if headers_at is not None and (body_completed_at is not None or stage in {"BODY_READ", "BODY_DECODE"}):
             body_ms = round(((body_completed_at if body_completed_at is not None else finished)-headers_at)*1000, 3)
         self.metrics.add(Sample(operation, phase, status, elapsed_ms,
-                                outcome, issued, self.candidate_index, primary, diagnostic, open_ms, body_ms))
+                                outcome, issued, self.candidate_index, primary, diagnostic, open_ms, body_ms,
+                                app_ms, max(0.0, round(open_ms - app_ms, 3)) if app_ms is not None else None,
+                                entry_ms, thread_cpu_ms))
         if operation == "csrf_bootstrap" and outcome == "SUCCESS":
             require(isinstance(data, dict) and isinstance(data.get("csrfToken"), str) and data["csrfToken"])
             with self.token_lock:
@@ -622,7 +650,16 @@ def save_answer(client, state, question, selected):
 def terminal_signature(data):
     require(isinstance(data, dict) and positive_id(data.get("id")) and
             data.get("status") in {"submitted", "expired"} and isinstance(data.get("submitted_at"), str))
-    return {key: data.get(key) for key in ("id", "status", "submitted_at", "immediate_score")}
+    # The submit response encodes UTC while the detail serializer may use
+    # the configured local timezone. Compare the instant, not its spelling.
+    try:
+        submitted = dt.datetime.fromisoformat(data["submitted_at"].replace("Z", "+00:00"))
+        require(submitted.utcoffset() is not None)
+    except (ValueError, TypeError):
+        raise HarnessError("contract_failure") from None
+    return {"id": data["id"], "status": data["status"],
+            "submitted_at": submitted.astimezone(dt.timezone.utc).isoformat(),
+            "immediate_score": data.get("immediate_score")}
 
 
 @dataclass(frozen=True)

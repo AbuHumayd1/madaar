@@ -36,3 +36,17 @@ def locked_get(queryset, **filters):
     if queryset.query.select_related:
         prefetch_related_objects([locked], *queryset.query.select_related)
     return locked
+
+
+def candidate_execution_lock(queryset):
+    """Serialize candidate writers without blocking grading foreign-key checks.
+
+    PostgreSQL FOR NO KEY UPDATE conflicts with candidate mutations and other
+    execution locks, but permits KEY SHARE acquired by foreign-key validation.
+    Full FOR UPDATE here can deadlock with a grading worker holding Attempt
+    while its deferred candidate FK is checked at commit.
+    """
+    connection = connections[queryset.db]
+    if connection.features.has_select_for_no_key_update:
+        return queryset.select_for_update(no_key=True)
+    return queryset.select_for_update()

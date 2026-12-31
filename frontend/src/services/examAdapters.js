@@ -15,7 +15,7 @@ export function createExamAdapter(request, { mode = 'portal', onAccessExpired = 
     mode,
     getAttempt: id => call(`${path(id)}/`),
     getAttemptQuestions: id => call(`${path(id)}/questions/`),
-    getAttemptQuestion: (id, question) => call(`${path(id)}/questions/${question}/`),
+    getAttemptQuestion: (id, question) => call(`${path(id)}/questions/${question}/`, { cache: 'no-store' }),
     saveAttemptAnswer: (id, question, selected) => call(`${path(id)}/questions/${question}/answer/`, { method: 'PUT', body: { selected_options: selected } }),
     setAttemptReview: (id, question, marked) => call(`${path(id)}/questions/${question}/review/`, { method: 'PATCH', body: { marked_for_review: marked } }),
     submitAttempt: id => call(`${path(id)}/submit/`, { method: 'POST', body: {} }),

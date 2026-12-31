@@ -25,20 +25,28 @@ def validate_quick_context(context):
     return resolve_session(session_id=context.quick_session.pk, lock=True)
 
 
-def validate_quick_read_context(context):
-    """Fresh committed authorization in a separate, non-locking transaction.
+def validate_quick_read_context(context, *, attempt_id=None, question_id=None, include_attempt=False):
+    """Fresh committed, non-locking authorization.
 
-    Durable boundaries prevent an outer repeatable-read snapshot from hiding
-    invalidation. Django TestCase permits its own rollback-only outer wrapper.
+    A single autocommit SELECT is already its own fresh committed snapshot.
+    Otherwise retain the durable boundary, which rejects an outer production
+    repeatable-read transaction (Django TestCase's rollback wrapper is allowed).
     """
+    from contextlib import nullcontext
     from django.db import transaction
-    from rest_framework.exceptions import AuthenticationFailed
-    from assessments.quick_sessions import INVALID_SESSION, resolve_session
+    from rest_framework.exceptions import AuthenticationFailed, NotFound
+    from assessments.quick_sessions import INVALID_SESSION, resolve_committed_read_session
 
-    with transaction.atomic(durable=True):
-        fresh = resolve_session(session_id=context.quick_session.pk, lock=False)
+    database = transaction.get_connection()
+    boundary = nullcontext() if not database.in_atomic_block and database.get_autocommit() else transaction.atomic(durable=True)
+    with boundary:
+        fresh = resolve_committed_read_session(session_id=context.quick_session.pk, attempt_id=attempt_id, question_id=question_id, include_attempt=include_attempt)
         if (fresh.candidate.pk, fresh.assessment.pk, fresh.institution.pk) != (
             context.candidate.pk, context.assessment.pk, context.institution.pk,
         ):
             raise AuthenticationFailed(INVALID_SESSION)
+        if attempt_id is not None and not fresh.quick_session._owned_attempt:
+            raise NotFound()
+        if question_id is not None and not fresh.quick_session._owned_question:
+            raise NotFound()
         return fresh

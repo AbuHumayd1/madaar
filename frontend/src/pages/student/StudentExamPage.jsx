@@ -52,6 +52,7 @@ export default function StudentExamPage({ api = portalRunner, translate, onTermi
   const questionRequestRef = useRef(0)
   const questionCache = useMemo(() => createQuestionCache(id => getAttemptQuestion(attemptId, id)), [attemptId, api])
   const hydratedQuestions = useMemo(() => new Set(), [questionCache])
+  useEffect(() => () => { questionCache.clear(); hydratedQuestions.clear() }, [questionCache, hydratedQuestions])
   const expirySyncRef = useRef(false)
   const hiddenTimerRef = useRef(null)
   const hiddenRef = useRef(false)
@@ -63,6 +64,13 @@ export default function StudentExamPage({ api = portalRunner, translate, onTermi
   const markedCount = questions.filter((item, index) => marked.has(index) || item.marked_for_review).length
   const attemptStatus = attempt?.status
   const pendingGrading = isGradingPending(attempt?.grading_status)
+
+  useEffect(() => {
+    if (attemptStatus && (attemptStatus !== 'in_progress' || expiryFinalizing)) {
+      questionCache.clear()
+      setQuestion(null)
+    }
+  }, [attemptStatus, expiryFinalizing, questionCache, hydratedQuestions])
 
   const applyServerClock = useCallback(payload => {
     const serverEpoch = new Date(payload.server_time).getTime()
@@ -296,7 +304,7 @@ export default function StudentExamPage({ api = portalRunner, translate, onTermi
   }
 
   useEffect(() => {
-    if (attemptStatus !== 'in_progress' || !questions.length || seconds <= 0) return undefined
+    if (attemptStatus !== 'in_progress' || expiryFinalizing || !questions.length || seconds <= 0) return undefined
     const item = questions[current]
     if (!item) return undefined
     let cancelled = false
@@ -316,13 +324,25 @@ export default function StudentExamPage({ api = portalRunner, translate, onTermi
       })
     }
     return () => { cancelled = true }
-  }, [attemptId, attemptStatus, current, questions.length, questionCache])
+  }, [attemptId, attemptStatus, expiryFinalizing, current, questions.length, questionCache])
 
-  // Fetch only the adjacent upcoming question, not the whole examination.
+  // Small sequential window: keep adjacent Next/Previous ready, including
+  // after resume or a jump. Do not launch a full-exam download.
   useEffect(() => {
     if (attemptStatus !== 'in_progress' || expiryFinalizing || !question || questionLoading) return
-    const next = questions[current + 1]
-    if (next) questionCache.get(next.id).catch(() => {})
+    if (question.id !== questions[current]?.id) return
+    let cancelled = false
+    async function prefetch() {
+      for (const index of [current + 1, current - 1, current + 2]) {
+        if (cancelled) return
+        const item = questions[index]
+        if (item && !questionCache.peek(item.id)) {
+          try { await questionCache.get(item.id) } catch { return }
+        }
+      }
+    }
+    prefetch()
+    return () => { cancelled = true }
   }, [attemptStatus, expiryFinalizing, question, questionLoading, current, questions.length, questionCache])
 
   const persistAnswer = useCallback(index => {
@@ -373,6 +393,7 @@ export default function StudentExamPage({ api = portalRunner, translate, onTermi
     if (index === current || index < 0 || index >= questions.length || submitting || expiryFinalizing || seconds <= 0) return
     // Saving is already serialized per question; navigation must not wait for it.
     flushAnswer(current).catch(() => {})
+    ++questionRequestRef.current
     const cached = questionCache.peek(questions[index].id)
     if (cached) displayQuestion(index, cached)
     else { setQuestion(null); setQuestionLoading(true); setError('') }

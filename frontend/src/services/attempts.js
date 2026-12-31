@@ -29,7 +29,7 @@ export function getAttemptQuestions(attemptId) {
 }
 
 export function getAttemptQuestion(attemptId, questionId) {
-  return apiFetch(`${base(attemptId)}/questions/${questionId}/`)
+  return apiFetch(`${base(attemptId)}/questions/${questionId}/`, { cache: 'no-store' })
 }
 
 export function saveAttemptAnswer(attemptId, questionId, selectedOptions) {

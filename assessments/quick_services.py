@@ -192,14 +192,14 @@ def revoke_credential(configuration, candidate, actor):
     return credential
 
 
-def _credential_valid(credential, now):
+def _credential_valid(credential, now, *, assigned=None):
     configuration = credential.configuration
     assessment = configuration.assessment
     return bool(credential.active and credential.revoked_at is None and configuration.enabled
                 and (credential.expires_at is None or now < credential.expires_at)
                 and assessment.candidate_access in {Assessment.CandidateAccess.ACCESS_CODE, Assessment.CandidateAccess.SPECIFIC_CANDIDATES}
                 and (assessment.candidate_access == Assessment.CandidateAccess.ACCESS_CODE
-                     or assessment.candidate_assignments.filter(candidate_id=credential.candidate_id).exists())
+                     or (assigned if assigned is not None else assessment.candidate_assignments.filter(candidate_id=credential.candidate_id).exists()))
                 and assessment.institution.is_active
                 and credential.candidate.status == Candidate.Status.ACTIVE
                 and credential.candidate.institution_id == assessment.institution_id)

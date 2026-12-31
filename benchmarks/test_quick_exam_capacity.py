@@ -453,11 +453,16 @@ class StateContractTests(unittest.TestCase):
                 h.repeated_start(client, state)
 
     def test_submit_signature_ignores_only_response_message(self):
-        data = {"id": 1, "status": "submitted", "submitted_at": "fixed", "immediate_score": None, "detail": "first"}
+        data = {"id": 1, "status": "submitted", "submitted_at": "2030-01-01T11:58:00Z", "immediate_score": None, "detail": "first"}
         self.assertEqual(h.terminal_signature(data), h.terminal_signature(dict(data, detail="repeated")))
-        for key, value in [("id", 2), ("submitted_at", "changed"), ("status", "expired"),
+        self.assertEqual(h.terminal_signature(data),
+                         h.terminal_signature(dict(data, submitted_at="2030-01-01T12:58:00+01:00")))
+        for key, value in [("id", 2), ("submitted_at", "2030-01-01T11:58:01Z"), ("status", "expired"),
                            ("immediate_score", {"marks_obtained": "1"})]:
             self.assertNotEqual(h.terminal_signature(data), h.terminal_signature(dict(data, **{key: value})))
+        for invalid in ("not-a-timestamp", "2030-01-01T11:58:00"):
+            with self.assertRaises(h.HarnessError):
+                h.terminal_signature(dict(data, submitted_at=invalid))
 
     def test_navigation_order_and_summary_deadline_recovery(self):
         state = h.Expected(attempt=1, deadline="fixed")
@@ -1097,6 +1102,26 @@ class TransportDiagnosticTests(unittest.TestCase):
         self.assertEqual(reply.classification, "UNEXPECTED_FAILURE")
         self.assertIsNone(reply.transport_error.winerror)
 
+    def test_matched_ci_timings_are_numeric_and_loopback_only(self):
+        for target, value, expected in (
+            ("http://127.0.0.1:8765/api/v1", "120", 120.0),
+            ("http://localhost/api/v1", "120", None),
+            ("http://127.0.0.1:8765/api/v1", "nan", None),
+        ):
+            with self.subTest(target=target, value=value):
+                client = h.Client(target, h.Metrics())
+                client.opener = Mock()
+                client.opener.open.return_value = FakeResponse(
+                    {"id": 1}, headers={"X-Madaar-CI-App-Ms": value,
+                        "X-Madaar-CI-Entry-Ms": "350", "X-Madaar-CI-Thread-CPU-Ms": "20"})
+                with patch.object(h.time, "perf_counter", side_effect=[10, 10.5, 10.6, 10.7]):
+                    self.request(client)
+                sample = client.metrics.samples[0]
+                self.assertEqual(sample.ci_app_ms, expected)
+                self.assertEqual(sample.ci_outside_app_ms, 380.0 if expected is not None else None)
+                self.assertEqual(sample.ci_entry_ms, 350.0 if target.startswith("http://127.0.0.1:8765") else None)
+                self.assertEqual(sample.ci_thread_cpu_ms, 20.0 if target.startswith("http://127.0.0.1:8765") else None)
+
     def test_timing_stages_and_primary_duration_exclude_external_waits(self):
         client = self.client()
         client.csrf, client.candidate_index = "SECRET_CSRF", 0
@@ -1115,6 +1140,14 @@ class TransportDiagnosticTests(unittest.TestCase):
         self.assertEqual(row["stage_timings_ms"]["open_or_headers_ms"]["p50_ms"], 2000)
         report = h.evaluate(client.metrics, [h.Expected()], h.Profile.create("development"))
         self.assertEqual(report["primary_cohort_latency_ms"]["attempt_start"], [6000])
+
+    def test_cpu_stage_summary_records_measured_min_mean_and_total(self):
+        metrics = h.Metrics()
+        for cpu in (110.0, 150.0):
+            metrics.add(h.Sample("quick_verify", "VERIFY", 200, 180, "SUCCESS", 0, ci_thread_cpu_ms=cpu))
+        summary = metrics.aggregate()["quick_verify"]["stage_timings_ms"]["ci_thread_cpu_ms"]
+        self.assertEqual(summary, {"samples": 2, "p50_ms": 130.0, "p95_ms": 150.0, "max_ms": 150.0,
+                                   "min_ms": 110.0, "total_ms": 260.0, "mean_ms": 130.0})
 
     def test_http_error_is_not_reported_as_transport_failure(self):
         error = urllib.error.HTTPError("http://localhost/SECRET_URL", 500, "SECRET_REASON",

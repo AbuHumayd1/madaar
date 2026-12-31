@@ -385,13 +385,14 @@ class SubmissionAcceptanceTests(AcceptanceFixtures, TestCase):
                 if not quick:
                     client.force_authenticate(self.user)
                 base = f"/api/v1/quick-exam/attempt/{attempt.pk}/" if quick else f"/api/v1/attempts/{attempt.pk}/"
-                original = ResultQuestion.objects.update_or_create
+                original = ResultQuestion.objects.bulk_create
 
-                def fail(*args, **kwargs):
-                    original(*args, **kwargs)
+                def fail(rows, *args, **kwargs):
+                    self.assertGreater(len(rows), 1)
+                    original(rows[:1], *args, **kwargs)
                     raise RuntimeError("Injected partial grading failure")
 
-                with patch("results.services.ResultQuestion.objects.update_or_create", side_effect=fail):
+                with patch("results.services.ResultQuestion.objects.bulk_create", side_effect=fail):
                     with self.assertRaises(RuntimeError):
                         finalize_attempt(attempt, reason=CompletionReason.MANUAL)
                 self.assert_unaccepted(attempt)
