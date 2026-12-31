@@ -270,7 +270,7 @@ def validate_preview(document):
     return document
 
 
-def parse_docx(upload):
+def parse_docx(upload, *, inline_keys=False):
     from .answer_keys import ENTRY, entry, recompute_matches, section_name, table_entries
     from .import_reconciliation import initialize_blocks
     lim = limits()
@@ -301,6 +301,11 @@ def parse_docx(upload):
             if 'word/_rels/document.xml.rels' in names:
                 for rel in xml(archive.read('word/_rels/document.xml.rels')):
                     if rel.get('TargetMode') != 'External':
+                        # Word templates include an unused custom XML data store outside word/.
+                        # Never resolve it as a document asset.
+                        if (rel.get('Type', '').endswith('/customXml') and
+                                re.fullmatch(r'\.\./customXml/item[0-9]+\.xml', rel.get('Target', ''))):
+                            continue
                         target = posixpath.normpath(posixpath.join('word', rel.get('Target', '')))
                         if not target.startswith('word/'): raise DocxInputError('Relationship path')
                         rels[rel.get('Id')] = target
@@ -435,6 +440,16 @@ def parse_docx(upload):
                     combined = '\n'.join(filter(None, [section['directions'], value]))
                     if len(combined) > lim['item_chars']: raise DocxInputError('Directions size')
                     section['directions'] = combined
+                    continue
+                inline = re.fullmatch(r"(?:correct +)?(?:answer|ans|key)\s*[:=-]\s*[(]?([A-E])[).]?", text, re.I)
+                if inline_keys and inline and current and current['options'] and not (media or equations or unsupported):
+                    block = f'key-block-{order}'
+                    item = entry(str(current['source_number']), inline[1].upper(), section_id=section['id'],
+                                 location=f'paragraph {order}')
+                    item.update(id=f'embedded-{order}-0', source_order=order, block_id=block)
+                    embedded_entries.append(item)
+                    key_blocks.append(dict(id=block, title='Inline answer', classification='answer_key',
+                                           uncertain=False, entries=[item]))
                     continue
                 key_lines = text.split('\n')
                 multiline_heading = KEY.fullmatch(key_lines[0]) if len(key_lines) > 1 else None

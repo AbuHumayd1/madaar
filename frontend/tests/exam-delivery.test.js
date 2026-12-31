@@ -30,6 +30,11 @@ async function controller(run) {
   } finally { delete globalThis.__examDelivery; await server.close() }
 }
 
+function openAdvanced(nodes) {
+  assert.ok(nodes.some(n => n.type?.name === 'PaperWizard'))
+  nodes.find(n => n.type === 'button' && n.props.children === 'Use advanced setup').props.onClick()
+}
+
 for (const delivery of ['quick_exam', 'account_login']) {
   test(`Create starts with delivery and persists ${delivery} in the create request`, async () => controller(async (f, draw) => {
     let nodes = draw()
@@ -39,6 +44,7 @@ for (const delivery of ['quick_exam', 'account_login']) {
     await nodes.find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
     assert.equal(f.calls.length, 0)
     choice.props.onChoose(delivery)
+    if (delivery === 'quick_exam') openAdvanced(draw())
     nodes = draw()
     assert.equal(nodes.find(n => n.type?.name === 'DeliveryChoice').props.delivery, delivery)
     const fields = nodes.find(n => n.type?.name === 'ExamFields')
@@ -56,6 +62,7 @@ for (const delivery of ['quick_exam', 'account_login']) {
 
 test('failed creation retains the delivery decision for retry', async () => controller(async (f, draw) => {
   draw().find(n => n.type?.name === 'DeliveryChoice').props.onChoose('quick_exam')
+  openAdvanced(draw())
   f.failure = { status: 400, data: { title: ['Required'] } }
   await draw().find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
   const nodes = draw()
@@ -79,6 +86,7 @@ test('editing a saved exam does not ask for or write another delivery choice', a
 test('inline subject creation, cancellation and refresh preserve the whole unsaved Quick Exam', async () => controller(async (f, draw) => {
   let nodes = draw(undefined, true)
   nodes.find(n => n.type?.name === 'DeliveryChoice').props.onChoose('quick_exam')
+  openAdvanced(draw())
   const changes = { title: 'DIC 26', start_at: '2026-12-31T10:30', end_at: '2027-01-01T00:00', duration_minutes: 60, description: 'Example description', randomize_questions: true, result_visibility: 'after_submission', result_release_mode: 'immediate' }
   for (const [key,value] of Object.entries(changes)) draw(undefined,true).find(n => n.type?.name === 'ExamFields').props.onChange(key,value)
   const open = () => draw(undefined,true).find(n => n.type?.name === 'ExamFields').props.onCreateSubject()
@@ -114,6 +122,7 @@ test('inline subject creation, cancellation and refresh preserve the whole unsav
 
 test('a combined exam needs neither a subject nor a manually entered name', async () => controller(async (f, draw) => {
   draw().find(n=>n.type?.name==='DeliveryChoice').props.onChoose('quick_exam')
+  openAdvanced(draw())
   await draw().find(n=>n.type==='form').props.onSubmit({preventDefault(){}})
   assert.equal(f.calls.length,1)
   assert.equal(f.calls[0].options.body.is_combined,true)

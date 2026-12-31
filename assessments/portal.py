@@ -97,6 +97,25 @@ def exam_actor(config, exam):
     return actor
 
 
+def teacher_paper(partner, config, data):
+    from .papers import paper_response
+    floor = catalogue_floor(partner, config)
+    if partner != "dic" or not floor:
+        raise PermissionDenied()
+    # Use the existing managed workspace sponsor, never a user supplied by the browser.
+    for existing in scoped_exams(config).order_by("-pk"):
+        try:
+            actor = exam_actor(config, existing)
+        except PermissionDenied:
+            continue
+        with transaction.atomic():
+            response = paper_response(existing.institution, actor, data, portal=partner)
+            if "exam" in response.data and response.data["exam"] < floor:
+                raise PermissionDenied()
+            return response
+    raise PermissionDenied()
+
+
 def catalogue(partner, config):
     floor = catalogue_floor(partner, config)
     if not floor:
@@ -144,6 +163,8 @@ def register(partner, exam, actor, subject, name):
     AssessmentCandidate.objects.create(assessment=exam, candidate=candidate, assigned_by=actor)
     credential, _ = generate_credential(config, candidate, actor)
     PortalRegistration.objects.create(partner=partner, subject=subject, assessment=exam, credential=credential)
+    from .papers import schedule_registration
+    schedule_registration(exam, actor, partner)
 
 
 def status(row, attempt):
@@ -224,6 +245,8 @@ class PortalExchange(APIView):
         signature = hmac.digest(config["key"].encode(), f"portal-v1.{partner}.{stamp}.".encode() + request.body, "sha256").hex()
         if not secrets.compare_digest(signature.encode(), request.headers.get("X-Signature", "").encode()):
             raise PermissionDenied()
+        if isinstance(request.data, dict) and request.data.get("action") == "paper":
+            return teacher_paper(partner, config, request.data.get("paper"))
         command = Command(data=request.data)
         command.is_valid(raise_exception=True)
         data = command.validated_data
