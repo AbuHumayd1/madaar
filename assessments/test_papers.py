@@ -9,7 +9,7 @@ from unittest.mock import patch
 from django.utils import timezone
 from docx import Document
 from reportlab.pdfgen.canvas import Canvas
-from .models import Assessment
+from .models import Assessment, QuickPublication
 from . import test_portal as fixtures
 from .papers import preview
 
@@ -52,6 +52,90 @@ class TeacherPaperTests(TestCase):
                 canvas.save()
             result = preview(dict(format=ext, content=base64.b64encode(stream.getvalue()).decode()))
             self.assertEqual(result["questions"][0]["answers"], [1], result)
+
+    def test_invalid_upload_recovers_and_combines_reviewed_papers(self):
+        from attempts.models import Attempt
+        from attempts.tests import grade_accepted_attempt
+        from results.models import Result
+        from results.services import publish_result
+
+        documents = []
+        for extension in ("docx", "pdf"):
+            buffer = io.BytesIO()
+            lines = [f"1. Which is correct in {extension}?", "A. Wrong", "B. Correct", "Answer: A"]
+            if extension == "docx":
+                doc = Document()
+                for line in lines:
+                    doc.add_paragraph(line)
+                doc.save(buffer)
+            else:
+                canvas = Canvas(buffer)
+                for i, line in enumerate(lines):
+                    canvas.drawString(50, 750 - 25*i, line)
+                canvas.save()
+            documents.append(dict(action="preview", format=extension,
+                                  content=base64.b64encode(buffer.getvalue()).decode()))
+
+        before = Assessment.objects.count()
+        for ext in ("docx", "pdf"):
+            invalid = self.send("paper", paper=dict(action="preview", format=ext,
+                content=base64.b64encode(b"invalid upload").decode()))
+            self.assertEqual(invalid.status_code, 400, invalid.data)
+        questions = []
+        for document in documents:
+            response = self.send("paper", paper=document)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(len(response.data["questions"]), 1)
+            row = response.data["questions"][0]
+            self.assertEqual(row["answers"], [0])
+            questions.append(dict(text=row["text"], options=row["options"], answers=[1]))
+        self.assertEqual(Assessment.objects.count(), before)
+
+        self.paper.update(questions=questions, reviewed=False)
+        self.assertEqual(self.send("paper", paper=self.paper).status_code, 400)
+        self.paper["reviewed"] = True
+        response = self.send("paper", paper=self.paper)
+        self.assertEqual(response.status_code, 200, response.data)
+        exam = Assessment.objects.get(pk=response.data["exam"])
+        self.assertEqual(response.data["count"], 2)
+        self.assertEqual(self.send("paper", paper=self.paper).data, response.data)
+        changed = self.send("paper", paper={**self.paper, "group": 99})
+        self.assertEqual(changed.status_code, 400, changed.data)
+        self.assertEqual(QuickPublication.objects.filter(assessment=exam).count(), 1)
+        self.assertEqual(Assessment.objects.count(), before + 1)
+
+        self.quick_assessment = exam
+        for subject in ("a"*64, "b"*64):
+            self.assertEqual(self.send("register", subject=subject).status_code, 200)
+        self.assertEqual(self.redeem(self.send("launch").data).status_code, 200)
+        self.assertEqual(self.client.post(self.base+"start/", {}, format="json").status_code, 403)
+        from .models import PortalRegistration
+        briefing = self.client.get(self.base+"session/").data
+        entry = PortalRegistration.objects.get(assessment=exam, subject="a"*64).pk
+        self.assertEqual(self.send("admit", entry=entry, officer=42,
+                                   code=briefing["hall"]["code"]).status_code, 200)
+        started = self.client.post(self.base+"start/", {}, format="json")
+        self.assertEqual(started.status_code, 201, started.data)
+        attempt = Attempt.objects.get(pk=started.data["id"])
+        self.assertEqual(self.send("register", subject="c"*64).status_code, 400)
+        route = self.base + f"attempt/{attempt.pk}/"
+        for attached in exam.assessment_questions.all():
+            question = attached.question
+            answer = list(question.options.filter(is_correct=True).values_list("pk", flat=True))
+            self.assertEqual(len(answer), 1)
+            saved = self.client.put(route + f"questions/{question.pk}/answer/",
+                                    {"selected_options": answer}, format="json")
+            self.assertEqual(saved.status_code, 200, saved.data)
+            detail = self.client.get(route + f"questions/{question.pk}/")
+            self.assertEqual(detail.data["selected_options"], answer)
+        self.assertEqual(self.client.post(route+"submit/", {}, format="json").status_code, 200)
+        grade_accepted_attempt(attempt)
+        self.assertIsNone(self.send("status").data["result"])
+        result = Result.objects.get(attempt=attempt)
+        self.school.can_release_candidate_results = True
+        self.school.save(update_fields=["can_release_candidate_results"])
+        publish_result(result.pk, actor=self.admin)
+        self.assertEqual(self.send("status").data["result"]["marks"], "2.00")
 
     def test_partner_publication(self):
         def publish():

@@ -158,19 +158,19 @@ export default function PaperWizard({ send, groups, onPublished }) {
       </>}
       {step === 2 && <form onSubmit={publish}>
         <strong>{selected && selected.name + ' · '}{rows.length} questions · {rows.length} marks</strong>
-        <label>Exam title<input required maxLength={190} value={title} onChange={e => setTitle(e.target.value)}/></label>
+        <label>Exam title<input required maxLength={190} value={title} onChange={e => { confirm(false); setTitle(e.target.value) }}/></label>
         <div className="pw-grid">
-          <label>Duration in minutes<input required type="number" min="1" max="1440" value={minutes} onChange={e => duration(e.target.value)}/></label>
-          <label>Release results<select value={release} onChange={e => setRelease(e.target.value)}>
+          <label>Duration in minutes<input required type="number" min="1" max="1440" value={minutes} onChange={e => { confirm(false); duration(e.target.value) }}/></label>
+          <label>Release results<select value={release} onChange={e => { confirm(false); setRelease(e.target.value) }}>
             <option value="manual">After approval in Madaar</option>
             <option value="immediate">After automatic marking</option>
           </select></label>
-          <label>Opens<input required type="datetime-local" value={starts} onChange={e => setStart(e.target.value)}/></label>
-          <label>Closes<input required type="datetime-local" value={ends} onChange={e => setEnd(e.target.value)}/></label>
+          <label>Opens<input required type="datetime-local" value={starts} onChange={e => { confirm(false); setStart(e.target.value) }}/></label>
+          <label>Closes<input required type="datetime-local" value={ends} onChange={e => { confirm(false); setEnd(e.target.value) }}/></label>
         </div>
         <small>Times use {Intl.DateTimeFormat().resolvedOptions().timeZone}. The closing time limits every attempt.</small>
         {groups ? <p>Registration opens on publication and closes once the first attempt starts. Hall verification is required.</p> :
-          <label>Candidates · one per line<textarea required rows={5} value={names} onChange={e => setNames(e.target.value)} placeholder={'Aisha Yusuf\n@EXISTING-ID'}/>
+          <label>Candidates · one per line<textarea required rows={5} value={names} onChange={e => { confirm(false); setNames(e.target.value) }} placeholder={'Aisha Yusuf\n@EXISTING-ID'}/>
           <small>Enter names to create candidates or prefix existing IDs with @. Up to 100. Keep individual PINs private.</small></label>}
         <label className="pw-confirm"><input type="checkbox" checked={reviewed} onChange={e => confirm(e.target.checked)}/>I checked the paper, answer key and exam settings.</label>
         <div className="pw-actions"><button type="button" onClick={() => { confirm(false); stepTo(1) }}>Back to questions</button>

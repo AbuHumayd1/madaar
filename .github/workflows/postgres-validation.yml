@@ -104,6 +104,7 @@ jobs:
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:8000/healthz/
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/
           python -m exam_readiness.ci_browser
+          python frontend/tests/paper_wizard_browser.py http://localhost:5173 native
       - name: Run full test suite on PostgreSQL
         if: ${{ !cancelled() && (success() || steps.readiness_browser.outcome == 'failure') }}
         run: python manage.py test --noinput --verbosity 1
