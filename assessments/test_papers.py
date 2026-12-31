@@ -221,3 +221,54 @@ class TeacherPaperTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Question.objects.count(), before)
         self.assertFalse(Assessment.objects.filter(title=self.paper["title"]).exists())
+
+    def test_direct_dawana_entry_after_first_attempt_and_hall_gate(self):
+        from attempts.models import Attempt
+        from .models import PortalRegistration, AssessmentCandidate
+        exam = Assessment.objects.get(pk=self.send("paper", paper=self.paper).data["exam"])
+        self.quick_assessment = exam
+        self.assertEqual(self.send("access").data["state"], "open")
+        self.assertEqual(PortalRegistration.objects.filter(assessment=exam).count(), 0)
+        self.assertEqual(self.send("enter", key="wrong").status_code, 403)
+        first = self.send("enter")
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(self.redeem(first.data).status_code, 200)
+        self.assertEqual(self.client.post(self.base+"start/", {}, format="json").status_code, 403)
+        self.admit_device()
+        started = self.client.post(self.base+"start/", {}, format="json")
+        self.assertEqual(started.status_code, 201, started.data)
+        self.assertEqual(self.send("register", "b"*64).status_code, 400)
+        self.assertFalse(self.send("roster").data["can_delete"])
+        self.assertEqual(self.send("retire", officer=42).status_code, 400)
+        self.assertEqual(self.send("access", "b"*64).data["state"], "open")
+        second = self.send("enter", "b"*64)
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(self.redeem(second.data).status_code, 200)
+        self.assertEqual(self.client.post(self.base+"start/", {}, format="json").status_code, 403)
+        briefing = self.client.get(self.base+"session/").data
+        self.assertEqual(self.send("admit", entry=PortalRegistration.objects.get(
+            assessment=exam, subject="b"*64).pk, officer=42, code=briefing["hall"]["code"]).status_code, 200)
+        self.assertEqual(self.client.post(self.base+"start/", {}, format="json").status_code, 201)
+        self.assertEqual(self.send("enter", "b"*64).status_code, 200)
+        self.assertEqual(PortalRegistration.objects.filter(assessment=exam).count(), 2)
+        self.assertEqual(AssessmentCandidate.objects.filter(assessment=exam).count(), 2)
+        self.assertEqual(Attempt.objects.filter(assessment=exam).count(), 2)
+
+    def test_delete_unused_exam_invalidates_tickets_and_keeps_audit_history(self):
+        from .models import PortalRegistration, QuickExamConfiguration
+        exam = Assessment.objects.get(pk=self.send("paper", paper=self.paper).data["exam"])
+        self.quick_assessment = exam
+        self.assertTrue(self.send("roster").data["can_delete"])
+        ticket = self.send("enter").data
+        self.assertEqual(self.send("retire").status_code, 403)
+        self.assertEqual(self.send("retire", officer=42, key="wrong").status_code, 403)
+        self.assertEqual(self.send("retire", officer=42).status_code, 200)
+        self.assertEqual(self.send("retire", officer=42).status_code, 200)
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, "archived")
+        self.assertFalse(QuickExamConfiguration.objects.get(assessment=exam).enabled)
+        self.assertEqual(PortalRegistration.objects.filter(assessment=exam).count(), 1)
+        self.assertEqual(self.redeem(ticket).status_code, 403)
+        self.assertEqual(self.send("enter", "b"*64).status_code, 400)
+        self.assertEqual(self.send("catalogue").data["exams"], [])
+        self.assertEqual(self.send("paper", paper=self.paper).status_code, 400)

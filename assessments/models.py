@@ -303,12 +303,19 @@ class AssessmentCandidate(models.Model):
                 raise ValidationError({"assigned_by": "The assigning user must have an active exam-management role in this institution."})
 
     @transaction.atomic
-    def save(self, *args, **kwargs):
+    def save(self, *args, portal_partner=None, **kwargs):
         Assessment.objects.select_for_update().get(pk=self.assessment_id)
         self.clean()
         from attempts.models import Attempt
         if not self.pk and Attempt.objects.filter(assessment_id=self.assessment_id).exists():
-            raise ValidationError("Candidates cannot be assigned after participation starts.")
+            # Only the signed DIC entry service may add another eligible camper.
+            # Existing assignments must already be exclusively portal-linked.
+            portal_rows = PortalRegistration.objects.filter(assessment_id=self.assessment_id,
+                partner="dic").values("credential__candidate_id")
+            if (portal_partner != "dic" or not portal_rows.exists() or
+                    type(self).objects.filter(assessment_id=self.assessment_id)
+                    .exclude(candidate_id__in=portal_rows).exists()):
+                raise ValidationError("Candidates cannot be assigned after participation starts.")
         if self.pk:
             original = type(self).objects.get(pk=self.pk)
             if (original.assessment_id, original.candidate_id, original.assigned_by_id) != (self.assessment_id, self.candidate_id, self.assigned_by_id):
