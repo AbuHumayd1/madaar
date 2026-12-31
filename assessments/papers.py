@@ -26,7 +26,7 @@ from .models import Assessment, AssessmentCandidate, QuickPublication
 from .quick_services import _authorize, configure_quick_access, generate_credential
 
 
-def preview(data):
+def preview(data, *, include_sections=False):
     ext = data.get("format")
     body = data.get("content")
     if ext not in ("docx", "pdf") or not isinstance(body, str) or len(body) > 2097152:
@@ -60,15 +60,22 @@ def preview(data):
     for section in doc["sections"]:
         for q in section["questions"]:
             answers = valid_labels(q) if not q.get("key_issue") else ()
-            rows.append({"text": q["text"], "number": q["source_number"],
-                         "options": [o["text"] for o in q["options"]],
-                         "answers": [i for i, o in enumerate(q["options"]) if o["label"] in answers],
-                         "notes": q["warnings"] + q["errors"]})
+            row = {"text": q["text"], "number": q["source_number"],
+                   "options": [o["text"] for o in q["options"]],
+                   "answers": [i for i, o in enumerate(q["options"]) if o["label"] in answers],
+                   "notes": q["warnings"] + q["errors"]}
+            if include_sections:
+                heading = section["source_title"].strip()
+                if heading and heading not in ("Untitled section", "Unclassified numbered block") and len(heading) <= 200:
+                    # Parser labels are suggestions, not verified report subjects.
+                    row["section"] = heading
+            rows.append(row)
     return {"questions": rows, "warnings": warnings}
 
 
 class Item(serializers.Serializer):
     text = serializers.CharField(max_length=5000)
+    section = serializers.CharField(max_length=200, required=False, allow_blank=True)
     options = serializers.ListField(child=serializers.CharField(max_length=3000), min_length=2, max_length=5)
     answers = serializers.ListField(child=serializers.IntegerField(min_value=0, max_value=4), min_length=1, max_length=5)
 
@@ -172,7 +179,7 @@ def publish(institution, actor, data, portal):
             dic_results_held=dic_hold, show_score_immediately=immediate,
             result_release_mode="immediate" if immediate else "manual_release")
         audit_assessment(exam, actor, "assessment_created")
-        attach_new_paper(exam, actor, v["questions"])
+        attach_new_paper(exam, actor, v["questions"], preserve_sections=dic_hold)
         QuickPublication.objects.create(assessment=exam, portal=portal, request_id=v["request_id"],
                                        fingerprint=digest, waiting_for_registration=bool(portal))
         config, _ = configure_quick_access(exam, actor, exam_code=secrets.token_hex(6).upper(), enabled=True)
@@ -193,7 +200,7 @@ def paper_response(institution, actor, data, portal=""):
         raise ValidationError("Invalid paper.")
     try:
         if data.get("action") == "preview":
-            result = preview(data)
+            result = preview(data, include_sections=(portal == "dic"))
         elif data.get("action") == "publish":
             result = publish(institution, actor, data, portal)
         else:
