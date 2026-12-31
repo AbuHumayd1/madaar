@@ -145,7 +145,10 @@ def publish(institution, actor, data, portal):
     form = Publication(data=data)
     form.is_valid(raise_exception=True)
     v = form.validated_data
-    immediate = v["release"] == "immediate"
+    # DIC publishes cumulative reports in Dawana, never the standalone CBT score.
+    # Preserve native Quick Exam and all other partners’ release choices.
+    dic_hold = portal == "dic"
+    immediate = v["release"] == "immediate" and not dic_hold
     if immediate:
         require_result_release(actor, institution.pk)
     if bool(v["candidates"]) == bool(portal):
@@ -165,7 +168,8 @@ def publish(institution, actor, data, portal):
         exam = Assessment.objects.create(institution=institution, created_by=actor, subject=subject,
             title=v["title"], is_combined=True, assessment_type="test", duration_minutes=v["minutes"],
             start_at=v["starts"], end_at=v["ends"], candidate_access="access_code",
-            result_visibility="after_submission", show_score_immediately=immediate,
+            result_visibility="hidden" if dic_hold else "after_submission",
+            dic_results_held=dic_hold, show_score_immediately=immediate,
             result_release_mode="immediate" if immediate else "manual_release")
         audit_assessment(exam, actor, "assessment_created")
         attach_new_paper(exam, actor, v["questions"])

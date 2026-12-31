@@ -18,8 +18,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.throttling import SimpleRateThrottle
 
-from attempts.models import Attempt
-from results.models import Result
+from attempts.models import Attempt, AttemptGradingJob
+from results.models import Result, ResultQuestion
 from candidates.models import Candidate
 from tenants.models import InstitutionMembership
 from institutions.permissions import is_platform_administrator
@@ -214,8 +214,8 @@ def status(row, attempt):
         grade = getattr(attempt, "result", None)
         exam = row.assessment
         now = timezone.now()
-        visible = exam.result_visibility == "after_submission" or (
-            exam.result_visibility == "scheduled_release" and exam.end_at and exam.end_at <= now)
+        visible = not exam.dic_results_held and (exam.result_visibility == "after_submission" or (
+            exam.result_visibility == "scheduled_release" and exam.end_at and exam.end_at <= now))
         if (visible and state in ("submitted", "expired") and grade and grade.status == Result.Status.PUBLISHED
                 and grade.published_at and grade.published_at <= now and grade.institution_id == exam.institution_id
                 and grade.candidate_id == row.credential.candidate_id and grade.assessment_id == exam.pk):
@@ -246,10 +246,65 @@ def report(partner, exam, subject=None):
     return data
 
 
+def private_assessment_roster(partner, exam):
+    """Staff-only graded CBT outcomes, not a publication or candidate response."""
+    rows = registrations(partner, exam).order_by("pk")
+    attempts = Attempt.objects.filter(assessment=exam, institution=exam.institution,
+        candidate_id__in=rows.values("credential__candidate_id")).select_related(
+            "result", "grading_job").annotate(invalid_grade=Exists(ResultQuestion.objects.filter(
+                result__attempt_id=OuterRef("pk"), status=ResultQuestion.Status.INVALID
+            ))).order_by("attempt_number")
+    latest = {attempt.candidate_id: attempt for attempt in attempts}
+    roster = []
+    for row in rows:
+        candidate = row.credential.candidate
+        attempt = latest.get(candidate.pk)
+        state = attempt.status if attempt else "registered"
+        grade = getattr(attempt, "result", None)
+        job = getattr(attempt, "grading_job", None)
+        result = None
+        # A pending worker is never a zero score; historical fully marked attempts
+        # without a durable job are supported. Explicitly withheld/invalid grades
+        # cannot accidentally be incorporated into a published cumulative result.
+        grading_complete = (job is None or job.state == AttemptGradingJob.State.COMPLETED)
+        if (attempt and state in ("submitted", "expired") and attempt.submitted_at
+                and grading_complete and not attempt.invalid_grade and grade
+                and grade.status in (Result.Status.PROVISIONAL, Result.Status.PUBLISHED)
+                and grade.marked_at and grade.total_marks > 0
+                and grade.institution_id == exam.institution_id and grade.candidate_id == candidate.pk
+                and grade.assessment_id == exam.pk and grade.attempt_id == attempt.pk):
+            result = {"marks": str(grade.marks_obtained), "total": str(grade.total_marks),
+                      "percentage": str(grade.percentage), "grade": grade.grade}
+        roster.append({"subject": row.subject, "entry": row.pk,
+                       "name": (candidate.first_name + " " + candidate.last_name).strip(),
+                       "state": state, "result": result,
+                       "result_status": grade.status if grade else None})
+    return {"title": exam.title, "held": exam.dic_results_held, "can_delete": delete_allowed(partner, exam),
+            "rows": roster}
+
+
+@transaction.atomic
+def set_result_policy(partner, exam, actor, officer, operation):
+    if operation not in ("status", "hold"):
+        raise ValidationError("Choose status or hold.")
+    # Serialize with exam starts and native preparation changes. No grading,
+    # published status or frozen delivery configuration is changed.
+    _institution_barrier(exam.pk)
+    exam = Assessment.objects.select_for_update().get(pk=exam.pk, institution=exam.institution)
+    if not portal_only(partner, exam):
+        raise ValidationError("This exam has manually assigned candidates.")
+    if operation == "hold" and not exam.dic_results_held:
+        from .assessment_events import audit_assessment
+        exam.dic_results_held = True
+        exam.save(update_fields=["dic_results_held", "updated_at"])
+        audit_assessment(exam, actor, "dic_individual_results_held", officer=officer)
+    return {"held": exam.dic_results_held}
+
+
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code"])
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code", "assessment_roster", "result_policy"])
     shared_hall = serializers.BooleanField(required=False, default=False)
-    operation = serializers.ChoiceField(choices=["status", "open", "rotate", "close"], required=False, default="status")
+    operation = serializers.ChoiceField(choices=["status", "open", "rotate", "close", "hold"], required=False, default="status")
     entry = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     officer = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     code = serializers.RegexField(r"^[0-9]{8}$", required=False)
@@ -298,9 +353,17 @@ class PortalExchange(APIView):
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
-        if action in ("access", "enter", "retire", "hall_code") and (partner != "dic" or not catalogue_floor(partner, config)):
+        if action in ("access", "enter", "retire", "hall_code", "assessment_roster", "result_policy") and (partner != "dic" or not catalogue_floor(partner, config)):
             raise PermissionDenied()
+        if action in ("assessment_roster", "result_policy"):
+            if not data.get("officer"):
+                raise PermissionDenied()
+            result = (private_assessment_roster(partner, exam) if action == "assessment_roster" else
+                      set_result_policy(partner, exam, actor, data["officer"], data["operation"]))
+            return Response(result, headers={"Cache-Control": "no-store, private"})
         if action == "hall_code":
+            if data["operation"] == "hold":
+                raise ValidationError("Choose a hall operation.")
             if not data.get("officer"):
                 raise PermissionDenied()
             return Response(manage_shared_hall(exam, actor, data["officer"], data["operation"]),

@@ -65,7 +65,7 @@ def _question_mark(attempt, row):
 
 def _eligible_for_immediate_publish(attempt, now):
     assessment = attempt.assessment
-    if assessment.result_visibility == assessment.ResultVisibility.HIDDEN:
+    if assessment.dic_results_held or assessment.result_visibility == assessment.ResultVisibility.HIDDEN:
         return False
     if assessment.result_visibility == assessment.ResultVisibility.SCHEDULED_RELEASE:
         return bool(assessment.end_at and now >= assessment.end_at)
@@ -149,7 +149,7 @@ def publish_result(result_id, *, now=None, actor=None):
     if not result.marked_at:
         raise ValidationError({"result": "The result must be marked before publication."})
     assessment = result.assessment
-    if assessment.result_visibility == assessment.ResultVisibility.HIDDEN:
+    if assessment.dic_results_held or assessment.result_visibility == assessment.ResultVisibility.HIDDEN:
         raise ValidationError({"result_visibility": "This assessment is configured to keep results hidden."})
     if assessment.result_visibility == assessment.ResultVisibility.SCHEDULED_RELEASE and (not assessment.end_at or now < assessment.end_at):
         raise ValidationError({"result_visibility": "The scheduled result release time has not arrived."})

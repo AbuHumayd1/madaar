@@ -21,7 +21,8 @@ def grading_status(attempt):
 
 def immediate_score(attempt, request):
     """A candidate-only allowlist, independent of result publication."""
-    if request is None or not attempt.assessment.show_score_immediately:
+    if (request is None or attempt.assessment.dic_results_held
+            or not attempt.assessment.show_score_immediately):
         return None
     context = request.auth
     if isinstance(context, ExamAccessContext):

@@ -134,8 +134,16 @@ class TeacherPaperTests(TestCase):
         result = Result.objects.get(attempt=attempt)
         self.school.can_release_candidate_results = True
         self.school.save(update_fields=["can_release_candidate_results"])
-        publish_result(result.pk, actor=self.admin)
-        self.assertEqual(self.send("status").data["result"]["marks"], "2.00")
+        # A DIC paper is now deliberately held until its combined Dawana report.
+        from rest_framework.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            publish_result(result.pk, actor=self.admin)
+        self.assertIsNone(self.send("status").data["result"])
+        roster = self.send("assessment_roster", officer=42)
+        self.assertEqual(roster.status_code, 200, roster.data)
+        self.assertTrue(roster.data["held"])
+        marked = next(row for row in roster.data["rows"] if row["subject"] == "a"*64)
+        self.assertEqual(marked["result"]["marks"], "2.00")
 
     def test_partner_publication(self):
         def publish():
@@ -145,6 +153,10 @@ class TeacherPaperTests(TestCase):
         exam = Assessment.objects.get(pk=response.data["exam"])
         self.assertNotIn("code", response.data)
         self.assertEqual(exam.status, "approved")
+        self.assertTrue(exam.dic_results_held)
+        self.assertEqual(exam.result_visibility, "hidden")
+        self.assertFalse(exam.show_score_immediately)
+        self.assertEqual(exam.result_release_mode, "manual_release")
         self.assertEqual(publish().data, response.data)
         self.quick_assessment = exam
         r = self.send("register")
@@ -167,7 +179,10 @@ class TeacherPaperTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data["tickets"][0]["pin"])
         self.assertEqual(publish().data["tickets"], [])
-        self.assertEqual(Assessment.objects.get(pk=response.data["exam"]).status, "scheduled")
+        exam = Assessment.objects.get(pk=response.data["exam"])
+        self.assertEqual(exam.status, "scheduled")
+        self.assertFalse(exam.dic_results_held)
+        self.assertEqual(exam.result_visibility, "after_submission")
 
     def test_bad_paper_and_missing_permission(self):
         self.paper["questions"][0]["answers"] = []
