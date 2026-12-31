@@ -107,13 +107,13 @@ def reserve_guess(key, limit):
     return key
 
 
-def require_shared_code(session, supplied):
+def require_shared_code_for_identity(config, supplied, identity):
+    """Same bounded, constant-time code check before or after ticket creation."""
     if not supplied:
         raise SharedHallError({"detail": "Enter the hall code.", "reason": "hall_required"})
-    config = session.credential.configuration
     if not hall_open(config, timezone.now()):
         raise SharedHallError({"detail": "Wait for the invigilator to open this exam.", "reason": "hall_closed"})
-    candidate_key = reserve_guess(f"candidate:{session.credential_id}:{config.hall_nonce}", 5)
+    candidate_key = reserve_guess(f"{identity}:{config.hall_nonce}", 5)
     if not candidate_key:
         err = SharedHallError({"detail": "Too many attempts. Try again in a few minutes.", "reason": "hall_limited"})
         err.status_code = 429
@@ -136,6 +136,11 @@ def require_shared_code(session, supplied):
     cache.decr(candidate_key)
     cache.decr(exam_key)
     cache.decr(deployment_key)
+
+
+def require_shared_code(session, supplied):
+    require_shared_code_for_identity(session.credential.configuration, supplied,
+                                     f"candidate:{session.credential_id}")
 
 
 def require_start(context, active, *, hall_code=None):
