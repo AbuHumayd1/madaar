@@ -24,8 +24,8 @@ from candidates.models import Candidate
 from tenants.models import InstitutionMembership
 from institutions.permissions import is_platform_administrator
 from .hall import admit, pending_code
-from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration
-from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier
+from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration, QuickPublication
+from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier, configure_quick_access
 from .quick_sessions import _locked_credential, issue_locked_session, token_digest
 from .quick_public_views import QuickPublicView, session_response, session_summary
 
@@ -146,21 +146,60 @@ def registrations(partner, exam):
     ).select_related("credential__candidate", "credential__configuration__assessment__institution")
 
 
+def portal_only(partner, exam):
+    entries = PortalRegistration.objects.filter(partner=partner, assessment=exam)
+    return not AssessmentCandidate.objects.filter(assessment=exam).exclude(
+        candidate_id__in=entries.values("credential__candidate_id")).exists()
+
+
+def direct_available(partner, exam):
+    now = timezone.now()
+    return bool(partner == "dic" and portal_only(partner, exam)
+        and exam.start_at and exam.end_at and exam.end_at > now
+        and QuickExamConfiguration.objects.filter(assessment=exam, enabled=True).exists()
+        and (exam.status == "scheduled" or (exam.status == "approved" and
+            QuickPublication.objects.filter(assessment=exam, portal=partner,
+                waiting_for_registration=True).exists())))
+
+
+def delete_allowed(partner, exam):
+    return partner == "dic" and portal_only(partner, exam) and not Attempt.objects.filter(assessment=exam).exists()
+
+
 @transaction.atomic
-def register(partner, exam, actor, subject, name):
+def retire(partner, exam, actor):
+    _institution_barrier(exam.pk)
+    exam = Assessment.objects.select_for_update().get(pk=exam.pk, institution=exam.institution)
+    if not delete_allowed(partner, exam):
+        raise ValidationError("An exam with attempts or manually assigned candidates cannot be deleted.")
+    if QuickExamConfiguration.objects.filter(assessment=exam, enabled=True).exists():
+        configure_quick_access(exam, actor, enabled=False)
+    if exam.status != "archived":
+        from .assessment_events import audit_assessment
+        previous = exam.status
+        exam.status = "archived"
+        exam.save(update_fields=["status", "updated_at"])
+        audit_assessment(exam, actor, "assessment_archived", previous_status=previous, status="archived")
+    return {"deleted": True}
+
+
+@transaction.atomic
+def register(partner, exam, actor, subject, name, *, direct=False):
     _institution_barrier(exam.pk)
     exam = Assessment.objects.select_for_update().get(pk=exam.pk, institution=exam.institution)
     if registrations(partner, exam).filter(subject=subject).exists():
         return
     config = QuickExamConfiguration.objects.filter(assessment=exam, enabled=True).first()
     if (not config or exam.status == "archived" or (exam.end_at and exam.end_at <= timezone.now())
-            or Attempt.objects.filter(assessment=exam).exists()
+            or (not direct and Attempt.objects.filter(assessment=exam).exists())
+            or (direct and (not direct_available(partner, exam) or exam.start_at > timezone.now()))
             or PortalRegistration.objects.filter(partner=partner, assessment=exam, subject=subject).exists()):
         raise ValidationError("Registration is closed.")
     first, _, last = name.partition(" ")
     candidate = Candidate.objects.create(institution=exam.institution, first_name=first[:150],
         last_name=last[:150], candidate_id="EXT-" + secrets.token_hex(10).upper())
-    AssessmentCandidate.objects.create(assessment=exam, candidate=candidate, assigned_by=actor)
+    assignment = AssessmentCandidate(assessment=exam, candidate=candidate, assigned_by=actor)
+    assignment.save(portal_partner=partner if direct else None)
     credential, _ = generate_credential(config, candidate, actor)
     PortalRegistration.objects.create(partner=partner, subject=subject, assessment=exam, credential=credential)
     from .papers import schedule_registration
@@ -208,7 +247,7 @@ def report(partner, exam, subject=None):
 
 
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit"])
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire"])
     entry = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     officer = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     code = serializers.RegexField(r"^[0-9]{8}$", required=False)
@@ -257,6 +296,12 @@ class PortalExchange(APIView):
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
+        if action in ("access", "enter", "retire") and (partner != "dic" or not catalogue_floor(partner, config)):
+            raise PermissionDenied()
+        if action == "retire":
+            if not data.get("officer"):
+                raise PermissionDenied()
+            return Response(retire(partner, exam, actor), headers={"Cache-Control": "no-store, private"})
         if action == "admit":
             if partner != "dic" or not all(data.get(k) for k in ("entry", "officer", "code")):
                 raise PermissionDenied()
@@ -266,11 +311,19 @@ class PortalExchange(APIView):
             payload = {"until": admit(row, data["code"], data["officer"])}
         elif action == "roster":
             payload["rows"] = list(report(partner, exam).values())
+            payload["can_delete"] = bool(partner == "dic" and catalogue_floor(partner, config) and delete_allowed(partner, exam))
         elif not subject:
             raise ValidationError("Missing participant.")
-        elif action == "launch":
+        elif action in ("launch", "enter"):
+            if action == "enter":
+                if not data.get("name"):
+                    raise ValidationError("Missing participant name.")
+                try:
+                    register(partner, exam, actor, subject, data["name"], direct=True)
+                except ModelError:
+                    raise ValidationError("Exam access is unavailable.")
             row = registrations(partner, exam).filter(subject=subject).first()
-            if not row or not _credential_valid(row.credential, timezone.now()):
+            if not row or exam.status == "archived" or not _credential_valid(row.credential, timezone.now()):
                 raise PermissionDenied()
             ticket = secrets.token_urlsafe(32)
             PortalRegistration.objects.filter(pk=row.pk).update(ticket_hash=token_digest(ticket),
@@ -285,7 +338,15 @@ class PortalExchange(APIView):
                     register(partner, exam, actor, subject, data["name"])
                 except ModelError:
                     raise ValidationError("Registration is closed.")
-            payload.update(report(partner, exam, subject).get(subject) or {"state": "closed" if (
+            existing = report(partner, exam, subject).get(subject)
+            if action == "access" and not existing:
+                available = direct_available(partner, exam)
+                can_start = bool(available and exam.start_at <= timezone.now())
+                payload.update({"state": "open" if available else "closed", "availability": {
+                    "can_start": can_start, "can_resume": False,
+                    "message": "Exam has not opened yet." if available and not can_start else None}})
+                return Response(payload, headers={"Cache-Control": "no-store, private"})
+            payload.update(existing or {"state": "closed" if (
                 exam.status == "archived" or (exam.end_at and exam.end_at <= timezone.now())
                 or Attempt.objects.filter(assessment=exam).exists()
                 or not QuickExamConfiguration.objects.filter(assessment=exam, enabled=True).exists()
