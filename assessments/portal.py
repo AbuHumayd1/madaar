@@ -246,7 +246,7 @@ def report(partner, exam, subject=None):
     return data
 
 
-def private_assessment_roster(partner, exam):
+def private_assessment_roster(partner, exam, *, breakdown=False):
     """Staff-only graded CBT outcomes, not a publication or candidate response."""
     rows = registrations(partner, exam).order_by("pk")
     attempts = Attempt.objects.filter(assessment=exam, institution=exam.institution,
@@ -256,6 +256,11 @@ def private_assessment_roster(partner, exam):
             ))).order_by("attempt_number")
     latest = {attempt.candidate_id: attempt for attempt in attempts}
     roster = []
+    graded = {}
+    grade_rows = {}
+    if breakdown:
+        from .dic_breakdown import canonical_questions, reconciled_question_marks
+        questions = canonical_questions(exam)
     for row in rows:
         candidate = row.credential.candidate
         attempt = latest.get(candidate.pk)
@@ -275,12 +280,23 @@ def private_assessment_roster(partner, exam):
                 and grade.assessment_id == exam.pk and grade.attempt_id == attempt.pk):
             result = {"marks": str(grade.marks_obtained), "total": str(grade.total_marks),
                       "percentage": str(grade.percentage), "grade": grade.grade}
-        roster.append({"subject": row.subject, "entry": row.pk,
-                       "name": (candidate.first_name + " " + candidate.last_name).strip(),
-                       "state": state, "result": result,
-                       "result_status": grade.status if grade else None})
-    return {"title": exam.title, "held": exam.dic_results_held, "can_delete": delete_allowed(partner, exam),
-            "rows": roster}
+        record = {"subject": row.subject, "entry": row.pk,
+                  "name": (candidate.first_name + " " + candidate.last_name).strip(),
+                  "state": state, "result": result,
+                  "result_status": grade.status if grade else None}
+        if breakdown:
+            record["question_marks"] = None
+            if result is not None:
+                graded[grade.pk] = grade
+                grade_rows[grade.pk] = record
+        roster.append(record)
+    payload = {"title": exam.title, "held": exam.dic_results_held,
+               "can_delete": delete_allowed(partner, exam), "rows": roster}
+    if breakdown:
+        payload["questions"] = questions
+        for grade_id, marks in reconciled_question_marks(questions, graded).items():
+            grade_rows[grade_id]["question_marks"] = marks
+    return payload
 
 
 @transaction.atomic
@@ -304,6 +320,7 @@ def set_result_policy(partner, exam, actor, officer, operation):
 class Command(serializers.Serializer):
     action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code", "assessment_roster", "result_policy"])
     shared_hall = serializers.BooleanField(required=False, default=False)
+    breakdown = serializers.BooleanField(required=False, default=False)
     operation = serializers.ChoiceField(choices=["status", "open", "rotate", "close", "hold"], required=False, default="status")
     entry = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     officer = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
@@ -346,6 +363,8 @@ class PortalExchange(APIView):
         command = Command(data=request.data)
         command.is_valid(raise_exception=True)
         data = command.validated_data
+        if data["breakdown"] and data["action"] != "assessment_roster":
+            raise PermissionDenied()
         if data["action"] == "catalogue":
             return Response({"exams": catalogue(partner, config)}, headers={"Cache-Control": "no-store, private"})
         if not data.get("exam"):
@@ -358,7 +377,7 @@ class PortalExchange(APIView):
         if action in ("assessment_roster", "result_policy"):
             if not data.get("officer"):
                 raise PermissionDenied()
-            result = (private_assessment_roster(partner, exam) if action == "assessment_roster" else
+            result = (private_assessment_roster(partner, exam, breakdown=data["breakdown"]) if action == "assessment_roster" else
                       set_result_policy(partner, exam, actor, data["officer"], data["operation"]))
             return Response(result, headers={"Cache-Control": "no-store, private"})
         if action == "hall_code":

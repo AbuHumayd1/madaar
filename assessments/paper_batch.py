@@ -46,7 +46,7 @@ def validate_rows(exam, questions, *, draft=False):
 
 
 @transaction.atomic
-def attach_new_paper(exam, actor, items):
+def attach_new_paper(exam, actor, items, *, preserve_sections=False):
     from .models import Assessment, AssessmentQuestion
     exam = Assessment.objects.select_for_update().get(pk=exam.pk)
     institution = exam.institution
@@ -59,6 +59,7 @@ def attach_new_paper(exam, actor, items):
     enforce_workspace_mode(SimpleNamespace(user=actor, headers={"X-Institution-ID": str(institution.pk)},
                                            query_params={}, method="POST"), "questions")
     questions = [Question(institution=institution, subject=exam.subject, created_by=actor, source="Quick Exam",
+                          source_metadata={"dic_section": item["section"]} if preserve_sections and item.get("section") else {},
                           text=item["text"], question_type="multiple_select" if len(item["answers"]) > 1
                           else "multiple_choice") for item in items]
     # Only fresh revision families, with database-enforced unique revision 1.
