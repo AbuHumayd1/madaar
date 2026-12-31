@@ -439,6 +439,7 @@ class PortalRegistration(models.Model):
     assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT)
     credential = models.OneToOneField(QuickExamCredential, on_delete=models.PROTECT)
     ticket_hash = models.CharField(max_length=64, unique=True, null=True)
+    ticket_shared_hall = models.BooleanField(default=False, editable=False)
     expires = models.DateTimeField(null=True)
     credential_version = models.PositiveIntegerField(default=0)
     configuration_version = models.PositiveIntegerField(default=0)

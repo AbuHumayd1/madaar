@@ -23,11 +23,11 @@ from results.models import Result
 from candidates.models import Candidate
 from tenants.models import InstitutionMembership
 from institutions.permissions import is_platform_administrator
-from .hall import admit, pending_code
+from .hall import admit, manage_shared_hall, pending_code
 from .models import Assessment, AssessmentCandidate, PortalRegistration, QuickExamConfiguration, QuickPublication
 from .quick_services import _authorize, _credential_valid, generate_credential, _institution_barrier, configure_quick_access
-from .quick_sessions import _locked_credential, issue_locked_session, token_digest
-from .quick_public_views import QuickPublicView, session_response, session_summary
+from .quick_sessions import _context, _locked_credential, issue_locked_session, token_digest
+from .quick_public_views import QuickPublicView, session_response, session_summary, session_payload
 
 
 def partner_config(partner):
@@ -247,7 +247,9 @@ def report(partner, exam, subject=None):
 
 
 class Command(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire"])
+    action = serializers.ChoiceField(choices=["register", "status", "launch", "roster", "catalogue", "admit", "access", "enter", "retire", "hall_code"])
+    shared_hall = serializers.BooleanField(required=False, default=False)
+    operation = serializers.ChoiceField(choices=["status", "open", "rotate", "close"], required=False, default="status")
     entry = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     officer = serializers.IntegerField(required=False, min_value=1, max_value=2**63-1)
     code = serializers.RegexField(r"^[0-9]{8}$", required=False)
@@ -296,8 +298,13 @@ class PortalExchange(APIView):
         exam, actor = authorize(partner, data["exam"])
         action, subject = data["action"], data.get("subject")
         payload = {"title": exam.title, "minutes": exam.duration_minutes, "starts": exam.start_at, "ends": exam.end_at}
-        if action in ("access", "enter", "retire") and (partner != "dic" or not catalogue_floor(partner, config)):
+        if action in ("access", "enter", "retire", "hall_code") and (partner != "dic" or not catalogue_floor(partner, config)):
             raise PermissionDenied()
+        if action == "hall_code":
+            if not data.get("officer"):
+                raise PermissionDenied()
+            return Response(manage_shared_hall(exam, actor, data["officer"], data["operation"]),
+                            headers={"Cache-Control": "no-store, private"})
         if action == "retire":
             if not data.get("officer"):
                 raise PermissionDenied()
@@ -327,7 +334,10 @@ class PortalExchange(APIView):
                 raise PermissionDenied()
             ticket = secrets.token_urlsafe(32)
             PortalRegistration.objects.filter(pk=row.pk).update(ticket_hash=token_digest(ticket),
-                expires=timezone.now()+timedelta(seconds=60), credential_version=row.credential.version,
+                expires=timezone.now()+timedelta(seconds=60),
+                ticket_shared_hall=bool(partner == "dic" and catalogue_floor(partner, config)
+                                        and data["shared_hall"]),
+                credential_version=row.credential.version,
                 configuration_version=row.credential.configuration.session_version)
             payload = {"ticket": ticket}
         else:
@@ -373,14 +383,21 @@ class PortalRedeem(QuickPublicView):
                 not registrations(row.partner, exam).filter(pk=row.pk).exists()):
             raise PermissionDenied()
         consumed = PortalRegistration.objects.filter(pk=row.pk, ticket_hash=digest, expires__gt=now,
-            credential_version=locked.version, configuration_version=locked.configuration.session_version
-        ).update(ticket_hash=None, expires=None)
+            credential_version=locked.version, configuration_version=locked.configuration.session_version,
+            ticket_shared_hall=row.ticket_shared_hall
+        ).update(ticket_hash=None, expires=None, ticket_shared_hall=False)
         if not consumed:
             raise PermissionDenied()
         session, token = issue_locked_session(locked, now)
         if row.partner == "dic":
-            session.hall_code = pending_code()
-            session.save(update_fields=["hall_code"])
+            if row.ticket_shared_hall:
+                session.shared_hall = True
+                session.save(update_fields=["shared_hall"])
+            else:
+                session.hall_code = pending_code()
+                session.save(update_fields=["hall_code"])
         response = session_response(session, token)
         response.data["partner"] = row.partner
+        if session.shared_hall:
+            response.data["session"] = session_payload(_context(session))
         return response

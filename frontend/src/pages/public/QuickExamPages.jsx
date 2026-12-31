@@ -7,13 +7,16 @@ import Button from '../../components/common/Button.jsx'
 import StudentExamPage from '../student/StudentExamPage.jsx'
 import { PublicLanguageSwitcher, PublicLocaleProvider, PublicLocaleTree, usePublicLocale } from '../../context/PublicLocaleContext.jsx'
 import { apiFetch } from '../../services/api.js'
-import { clearQuickAttempt, createExamAdapter, endQuickAccess, endQuickAccessBeforeStart, getQuickAttemptPath, loadQuickAccess, rememberQuickAttempt, startQuickAccess, verifyQuickAccess } from '../../services/examAdapters.js'
+import { clearQuickAttempt, createExamAdapter, endQuickAccess, endQuickAccessBeforeStart, getQuickAttemptPath, loadQuickAccess, validateQuickAccess, rememberQuickAttempt, startQuickAccess, verifyQuickAccess } from '../../services/examAdapters.js'
 import { quickExamTranslate } from '../../utils/quickExamLocale.js'
 import { createQuickTabOwner } from '../../utils/quickTabOwnership.js'
 import '../../styles/quick-exam.css'
 import ImmediateScore from '../../components/student/ImmediateScore.jsx'
 
 const AccessContext = createContext(null)
+// Single-use in-memory handoff from the authenticated redeem response. Never
+// persist candidate information in history, storage, or a service worker.
+let launchSession = null
 const failure = 'We could not complete this request. Check your connection and try again.'
 const expired = 'Your access has expired. Verify your details again to continue.'
 export function quickVerificationError(error) {
@@ -26,13 +29,22 @@ function AccessProvider({ children }) {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const activated = useRef(false)
   const refresh = useCallback(async () => {
     setLoading(true); setError(false)
     try { const context = await loadQuickAccess(apiFetch); setSession(context); return context }
     catch { setError(true); return null }
     finally { setLoading(false) }
   }, [])
-  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => {
+    if (activated.current) return
+    activated.current = true
+    if (launchSession) {
+      const next = launchSession; launchSession = null
+      setSession(next); setLoading(false); return
+    }
+    refresh()
+  }, [refresh])
   return <AccessContext.Provider value={{ session, loading, error, refresh }}>{children}</AccessContext.Provider>
 }
 
@@ -59,11 +71,12 @@ export function QuickClientNotice({ t = text => text, expiredAccess = false, ina
 
 export function QuickExamFrame({ session, live = false, complete = false, t = text => text, endBusy, endError, onEnd, children }) {
   const candidate = session?.candidate
+  const sharedEntry = session?.hall?.mode === 'shared'
   return <div className={`quick-exam-layout${live ? ' quick-exam-layout--live public-layout--exam' : ''}`}>
     {!live && <header className="quick-exam-header">
       <div className="quick-exam-header__brand"><span className="wordmark__mark" aria-hidden="true"><MadaarMark /></span><span>{session && typeof window !== 'undefined' && window.sessionStorage?.getItem('portalReturn') === 'dic' ? 'Dawana · Powered by Madaar' : t('Powered by Madaar')}</span></div>
-      {session && <div className="quick-exam-header__context"><strong dir="auto">{session.assessment.title}</strong><span dir="auto">{[candidate.first_name, candidate.last_name].filter(Boolean).join(' ')} <bdi>{candidate.candidate_id}</bdi></span></div>}
-      <div className="quick-exam-header__actions"><ThemeSwitch locale={t('Take an Exam') === 'Take an Exam' ? 'en' : 'ar'} /><PublicLanguageSwitcher />{session && !complete && session.availability.state !== 'in_progress' && <Button variant="outline" loading={endBusy} onClick={onEnd}>{t('End Session')}</Button>}</div>
+      {session && !sharedEntry && <div className="quick-exam-header__context"><strong dir="auto">{session.assessment.title}</strong><span dir="auto">{[candidate.first_name, candidate.last_name].filter(Boolean).join(' ')} <bdi>{candidate.candidate_id}</bdi></span></div>}
+      <div className="quick-exam-header__actions"><ThemeSwitch locale={t('Take an Exam') === 'Take an Exam' ? 'en' : 'ar'} />{!sharedEntry && <PublicLanguageSwitcher />}{session && !sharedEntry && !complete && session.availability.state !== 'in_progress' && <Button variant="outline" loading={endBusy} onClick={onEnd}>{t('End Session')}</Button>}</div>
     </header>}
     <main className={live ? 'public-main' : 'quick-exam-main'}>{endError && <p role="alert">{endError}</p>}{children}</main>
   </div>
@@ -95,6 +108,7 @@ function AccessGate({ children }) {
   const t = useCopy()
   if (loading) return <p className="quick-exam-status" role="status">{t('Loading examination information...')}</p>
   if (error) return <section className="quick-exam-panel"><p role="alert">{t(failure)}</p><Button onClick={refresh}>{t('Retry')}</Button></section>
+  if (!session && typeof window !== 'undefined' && sessionStorage.getItem('portalReturn') === 'dic') return <section className="quick-exam-panel"><h1>Exam link expired</h1><a className="button button--primary" href={camperHome}>Return to Camper Portal</a></section>
   if (!session) { clearQuickAttempt(); return <Navigate to="/take-exam" replace state={{ reverify: true, accessLost: true }} /> }
   return children
 }
@@ -166,23 +180,45 @@ function Instructions() {
   const { session, refresh } = useContext(AccessContext); const t = useCopy(); const { locale } = usePublicLocale(); const navigate = useNavigate()
   const { owner, phase, setPhase } = useQuickClient()
   const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  const [hallCode, setHallCode] = useState('')
   async function start(takeover = false) {
     if (busy || !owner) return
     setBusy(true); setError('')
     try {
       if (!await owner.claim({ takeover })) { setPhase('blocked'); return }
-      const attempt = await startQuickAccess((path, options) => owner.request(apiFetch, path, options))
+      const attempt = await startQuickAccess((path, options) => owner.request(apiFetch, path, options), session.hall?.mode === "shared" ? hallCode : undefined)
       if (owner.isOwner()) navigate(`/take-exam/attempt/${attempt.id}`)
     } catch (requestError) {
       owner.release()
       if (requestError.status === 401) { clearQuickAttempt(); setPhase('expired') }
       else if (requestError.code !== 'quick_client_inactive') {
-        setError(t(availabilityReasons[requestError.data?.reason] || failure))
-        if ([400, 403].includes(requestError.status)) await refresh()
+        const hallError = typeof requestError.data?.reason === 'string' && requestError.data.reason.startsWith('hall_')
+        if (hallError) {
+          setError(requestError.data.detail || t(failure))
+        } else {
+          setError(t(availabilityReasons[requestError.data?.reason] || failure))
+          if ([400, 403].includes(requestError.status)) await refresh()
+        }
       }
     } finally { setBusy(false) }
   }
   if (['blocked', 'inactive', 'expired'].includes(phase)) return <QuickClientNotice t={t} expiredAccess={phase === 'expired'} inactive={phase === 'inactive'} onTakeover={() => start(true)} busy={busy} />
+  if (session.hall?.mode === 'shared') return <section className="quick-exam-panel shared-hall-panel" aria-labelledby="hall-title">
+    <p className="shared-hall-eyebrow">DIC examination · {session.assessment.duration_minutes} min</p>
+    <h1 id="hall-title" dir="auto">{session.assessment.title}</h1>
+    <p className="shared-hall-candidate" dir="auto">{session.candidate.first_name} {session.candidate.last_name}</p>
+    <form className="quick-exam-form" onSubmit={event => { event.preventDefault(); start() }}>
+      <label htmlFor="shared-hall-code">Hall code</label>
+      <p className="shared-hall-help">Enter the five-digit code announced by your invigilator.</p>
+      <input id="shared-hall-code" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} autoComplete="off" dir="ltr" required
+        value={hallCode} onChange={event => setHallCode(event.target.value.replace(/[^0-9]/g, '').slice(0,5))}
+        aria-invalid={Boolean(error)} aria-describedby={error ? "shared-hall-error" : undefined} disabled={busy} />
+      {error && <p role="alert" id="shared-hall-error">{error}</p>}
+      <Button type="submit" loading={busy} disabled={!owner || hallCode.length !== 5}>Start exam</Button>
+    </form>
+    <p className="shared-hall-integrity">Stay on this screen during your exam.</p>
+    <a className="button button--outline shared-hall-back" href={camperHome}>Back to Camper Portal</a>
+  </section>
   if (session.hall) return <section className="quick-exam-panel">
     <h1>Exam hall check</h1><p>{session.assessment.title}</p>
     <p>{session.candidate.first_name} {session.candidate.last_name}</p>
@@ -204,7 +240,7 @@ function RunnerClient({ owner, onExpired }) {
   const request = useCallback((path, options) => owner.request(apiFetch, path, options), [owner])
   const api = useMemo(() => ({ ...createExamAdapter(request, { mode: 'quick', onAccessExpired: onExpired, errorMessage: () => copyRef.current(failure) }), backPath: '/take-exam/instructions', backLabel: 'Back to instructions', rememberPath: id => rememberQuickAttempt(`/take-exam/attempt/${id}`), clearPath: clearQuickAttempt }), [request, onExpired])
   const terminal = useCallback(() => { clearQuickAttempt(); owner.release(); navigate('/take-exam/complete', { replace: true }) }, [navigate, owner])
-  return <StudentExamPage api={api} translate={t} onTerminal={terminal} headerControl={<PublicLanguageSwitcher />} />
+  return <StudentExamPage api={api} translate={t} onTerminal={terminal} headerControl={<><div className="exam-interface-controls"><ThemeSwitch locale={t("Take an Exam") === "Take an Exam" ? "en" : "ar"} /><PublicLanguageSwitcher /></div></>} />
 }
 function Runner() {
   const t = useCopy(); const { owner, phase, setPhase } = useQuickClient()
@@ -278,6 +314,7 @@ function leaveExam(navigate) {
   clearQuickAttempt()
   if (sessionStorage.getItem('portalReturn') === 'dic') {
     sessionStorage.removeItem('portalReturn')
+    sessionStorage.removeItem('madaar.portalTheme')
     window.location.replace(camperHome)
   } else navigate('/take-exam', { replace: true })
 }
@@ -290,13 +327,22 @@ export function PortalLaunch() {
     if (started.current) return
     started.current = true
     const ticket = window.location.hash.slice(1)
+    const suppliedTheme = new URLSearchParams(window.location.search).get('theme')
+    launchSession = null
     window.history.replaceState(window.history.state, '', window.location.pathname)
     if (!/^[a-zA-Z0-9_-]{43}$/.test(ticket)) { setFailed(true); return }
     apiFetch('quick-exam/portal/redeem/', { method: 'POST', body: { ticket } })
       .then(data => {
         clearQuickAttempt()
-        if (data.partner === 'dic') sessionStorage.setItem('portalReturn', 'dic')
-        else sessionStorage.removeItem('portalReturn')
+        if (data.partner === 'dic') {
+          sessionStorage.setItem('portalReturn', 'dic')
+          if (['light', 'dark'].includes(suppliedTheme)) sessionStorage.setItem('madaar.portalTheme', suppliedTheme)
+          else sessionStorage.removeItem('madaar.portalTheme')
+          if (data.session) launchSession = validateQuickAccess(data.session)
+        } else {
+          sessionStorage.removeItem('portalReturn')
+          sessionStorage.removeItem('madaar.portalTheme')
+        }
         navigate('/take-exam/instructions', { replace: true })
       }).catch(() => setFailed(true))
   }, [navigate])

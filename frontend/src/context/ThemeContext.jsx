@@ -7,7 +7,13 @@ export function ThemeProvider({ children }) {
   useEffect(() => { applyTheme(theme) }, [theme])
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next); applyTheme(next, globalThis, true)
+    setTheme(next)
+    try {
+      if (globalThis.location?.pathname.startsWith('/take-exam/') && globalThis.sessionStorage?.getItem('portalReturn') === 'dic') {
+        globalThis.sessionStorage.setItem('madaar.portalTheme', next); applyTheme(next); return
+      }
+    } catch { /* Allow explicit theme choice without storage. */ }
+    applyTheme(next, globalThis, true)
   }
   return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>
 }
