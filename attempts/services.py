@@ -130,7 +130,7 @@ def start_attempt(user, assessment_id, *, institution_id=None, now=None):
 
 
 @observe_service("attempt_start_ms")
-def start_access_attempt(context, *, now=None):
+def start_access_attempt(context, *, now=None, hall_code=None):
     now = now or timezone.now()
     candidate, assessment_id, user = context.candidate, context.assessment.pk, context.user
     try:
@@ -159,12 +159,18 @@ def start_access_attempt(context, *, now=None):
             active = Attempt.objects.select_for_update().filter(
                 candidate=candidate, assessment=assessment, status=Attempt.Status.IN_PROGRESS,
             ).first()
+            hall = False
+            if context.access_mode == "quick":
+                from assessments.hall import require_start, bind_attempt
+                hall = require_start(context, active if active and now < active.expires_at else None, hall_code=hall_code)
             if active:
                 if now >= active.expires_at:
                     expire_attempt(active, now, actor=user)
                 else:
                     if not assessment.resume_allowed:
                         raise AttemptConflict("An active attempt already exists and resume is disabled.")
+                    if hall:
+                        bind_attempt(context, active)
                     return active, False
             rows = _validate_assessment_for_candidate(assessment, candidate, now, access_mode=context.access_mode)
             if context.access_mode != "quick":
@@ -184,6 +190,8 @@ def start_access_attempt(context, *, now=None):
                 started_at=now, expires_at=now + timedelta(minutes=assessment.duration_minutes), last_activity_at=now,
                 pass_mark_snapshot=assessment.pass_mark,
             )
+            if hall:
+                bind_attempt(context, attempt)
             order_rows = list(rows)
             if assessment.randomize_questions:
                 secrets.SystemRandom().shuffle(order_rows)

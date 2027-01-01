@@ -66,7 +66,10 @@ export async function onRequest({ request, env }) {
   target.search = incoming.search
 
   const headers = new Headers()
-  for (const name of requestHeaders) {
+  const allowed = path === '/api/v1/quick-exam/portal/' && request.method === 'POST'
+    ? [...requestHeaders, 'x-portal', 'x-time', 'x-signature']
+    : requestHeaders
+  for (const name of allowed) {
     const value = request.headers.get(name)
     if (value !== null) headers.set(name, value)
   }

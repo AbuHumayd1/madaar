@@ -137,12 +137,17 @@ def verify_and_create_session(exam_code, candidate_id, pin):
         now = timezone.now()
         if not locked or locked.version != credential.version or locked.pin_hash != credential.pin_hash or not _credential_valid(locked, now):
             raise AuthenticationFailed(INVALID_DETAILS)
-        replaced = QuickExamSession.objects.filter(credential=locked, revoked_at__isnull=True).update(revoked_at=now)
-        token = secrets.token_urlsafe(32)
-        session = QuickExamSession.objects.create(credential=locked, token_digest=token_digest(token),
-            credential_version=locked.version, configuration_version=locked.configuration.session_version,
-            expires_at=session_expiry(locked, now))
-        audit_session(session, "quick_session_created", replaced_sessions=replaced)
+        return issue_locked_session(locked, now)
+
+
+def issue_locked_session(locked, now):
+    """Caller has locked and revalidated the credential within this transaction."""
+    replaced = QuickExamSession.objects.filter(credential=locked, revoked_at__isnull=True).update(revoked_at=now)
+    token = secrets.token_urlsafe(32)
+    session = QuickExamSession.objects.create(credential=locked, token_digest=token_digest(token),
+        credential_version=locked.version, configuration_version=locked.configuration.session_version,
+        expires_at=session_expiry(locked, now))
+    audit_session(session, "quick_session_created", replaced_sessions=replaced)
     return session, token
 
 

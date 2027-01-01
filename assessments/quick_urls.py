@@ -1,3 +1,4 @@
+from .portal import PortalExchange, PortalRedeem
 from django.urls import path
 
 from .quick_public_views import (
@@ -8,6 +9,8 @@ from .quick_public_views import (
 
 
 urlpatterns = [
+    path("portal/", PortalExchange.as_view()),
+    path("portal/redeem/", PortalRedeem.as_view()),
     path("verify/", QuickVerifyView.as_view(), name="quick-verify"),
     path("session/", QuickSessionView.as_view(), name="quick-session"),
     path("logout/", QuickLogoutView.as_view(), name="quick-logout"),

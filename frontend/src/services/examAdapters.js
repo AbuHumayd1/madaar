@@ -33,9 +33,7 @@ export async function verifyQuickAccess(request, values) {
   return response
 }
 
-export async function loadQuickAccess(request) {
-  try {
-    const context = await request('quick-exam/session/')
+export function validateQuickAccess(context) {
     const assessment = context?.assessment
     const availability = context?.availability
     const validDate = value => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)))
@@ -47,11 +45,15 @@ export async function loadQuickAccess(request) {
       typeof availability?.can_start !== 'boolean' || typeof availability.can_resume !== 'boolean' ||
       typeof availability.state !== 'string' || !Number.isInteger(availability.attempts_remaining) || availability.attempts_remaining < 0) throw new Error('Unexpected examination information.')
     return context
-  } catch (error) { if (error.status === 401) return null; throw error }
 }
 
-export async function startQuickAccess(request) {
-  const attempt = await request('quick-exam/start/', { method: 'POST', body: {} })
+export async function loadQuickAccess(request) {
+  try { return validateQuickAccess(await request('quick-exam/session/')) }
+  catch (error) { if (error.status === 401) return null; throw error }
+}
+
+export async function startQuickAccess(request, hallCode) {
+  const attempt = await request('quick-exam/start/', { method: 'POST', body: hallCode ? { hall_code: hallCode } : {} })
   if (!Number.isInteger(attempt?.id) || attempt.id < 1 || attempt.status !== 'in_progress') throw new Error('Unexpected attempt response.')
   return attempt
 }

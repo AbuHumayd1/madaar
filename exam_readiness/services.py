@@ -62,6 +62,7 @@ def released_results(institution, profiles, now=None, candidate=None):
         attempt__candidate_id=F("candidate_id"), attempt__assessment_id=F("assessment_id"),
         attempt__status__in=("submitted", "expired"), status=Result.Status.PUBLISHED,
         published_at__isnull=False, published_at__lte=now, total_marks__gt=0,
+        assessment__dic_results_held=False,
     ).filter(Q(assessment__result_visibility=Assessment.ResultVisibility.AFTER_SUBMISSION) |
              Q(assessment__result_visibility=Assessment.ResultVisibility.SCHEDULED_RELEASE, assessment__end_at__lte=now))
     if candidate is not None:

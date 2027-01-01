@@ -69,6 +69,9 @@ class Assessment(models.Model):
     security_level = models.CharField(max_length=16, choices=SecurityLevel.choices, default=SecurityLevel.STANDARD)
     result_visibility = models.CharField(max_length=24, choices=ResultVisibility.choices, default=ResultVisibility.HIDDEN)
     show_score_immediately = models.BooleanField(default=False)
+    # Separate from frozen assessment preparation, an explicit DIC admin hold
+    # suppresses individual candidate results even after a sitting has begun.
+    dic_results_held = models.BooleanField(default=False, editable=False)
     candidate_access = models.CharField(max_length=24, choices=CandidateAccess.choices, default=CandidateAccess.ASSIGNED_GROUP)
     review_allowed = models.BooleanField(default=False)
     result_release_mode = models.CharField(max_length=24, choices=ResultReleaseMode.choices, default=ResultReleaseMode.APPROVAL_REQUIRED)
@@ -169,6 +172,9 @@ class Assessment(models.Model):
         if not original and self.status != self.Status.DRAFT:
             raise ValidationError('Create a draft, attach its revisions, then approve the assessment.')
         if original:
+            # A stale preparation object must not accidentally undo a privacy hold.
+            if original.dic_results_held:
+                self.dic_results_held = True
             if original.is_combined != self.is_combined:
                 raise ValidationError({"is_combined": "Exam type is fixed at creation."})
             if original.is_combined and original.subject_id != self.subject_id:
@@ -186,11 +192,15 @@ class Assessment(models.Model):
                 rows = list(self.assessment_questions.select_related('question').order_by('question_id'))
                 # Approval serializes with revision publication/content writes.
                 from questions.models import Question
-                list(Question.objects.select_for_update()
+                locked = list(Question.objects.select_for_update()
                     .filter(pk__in=[row.question_id for row in rows]).order_by('pk'))
-                for row in rows:
-                    row.question = Question.objects.get(pk=row.question_id)
-                    row.question.validate_objective_options()
+                if self.is_combined and QuickPublication.objects.filter(assessment_id=self.pk).exists():
+                    from .paper_batch import validate_rows
+                    validate_rows(self, locked)
+                else:
+                    for row in rows:
+                        row.question = Question.objects.get(pk=row.question_id)
+                        row.question.validate_objective_options()
                 self.validate_configuration(require_questions=True, require_schedule=self.status == self.Status.SCHEDULED)
 
     def validate_integrity_delete(self):
@@ -299,12 +309,19 @@ class AssessmentCandidate(models.Model):
                 raise ValidationError({"assigned_by": "The assigning user must have an active exam-management role in this institution."})
 
     @transaction.atomic
-    def save(self, *args, **kwargs):
+    def save(self, *args, portal_partner=None, **kwargs):
         Assessment.objects.select_for_update().get(pk=self.assessment_id)
         self.clean()
         from attempts.models import Attempt
         if not self.pk and Attempt.objects.filter(assessment_id=self.assessment_id).exists():
-            raise ValidationError("Candidates cannot be assigned after participation starts.")
+            # Only the signed DIC entry service may add another eligible camper.
+            # Existing assignments must already be exclusively portal-linked.
+            portal_rows = PortalRegistration.objects.filter(assessment_id=self.assessment_id,
+                partner="dic").values("credential__candidate_id")
+            if (portal_partner != "dic" or not portal_rows.exists() or
+                    type(self).objects.filter(assessment_id=self.assessment_id)
+                    .exclude(candidate_id__in=portal_rows).exists()):
+                raise ValidationError("Candidates cannot be assigned after participation starts.")
         if self.pk:
             original = type(self).objects.get(pk=self.pk)
             if (original.assessment_id, original.candidate_id, original.assigned_by_id) != (self.assessment_id, self.candidate_id, self.assigned_by_id):
@@ -419,3 +436,29 @@ class AssessmentQuestion(models.Model):
 
 
 from .quick_models import QuickExamConfiguration, QuickExamCredential, QuickExamSession
+
+
+class PortalRegistration(models.Model):
+    """External identity mapping. A candidate number alone never grants access."""
+    partner = models.CharField(max_length=48)
+    subject = models.CharField(max_length=64)
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT)
+    credential = models.OneToOneField(QuickExamCredential, on_delete=models.PROTECT)
+    ticket_hash = models.CharField(max_length=64, unique=True, null=True)
+    ticket_shared_hall = models.BooleanField(default=False, editable=False)
+    expires = models.DateTimeField(null=True)
+    credential_version = models.PositiveIntegerField(default=0)
+    configuration_version = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["partner", "assessment", "subject"],
+                                               name="unique_portal_exam_subject")]
+
+
+class QuickPublication(models.Model):
+    """Durable publication receipt. Never store the teacher file, answers or PINs here."""
+    assessment = models.OneToOneField(Assessment, on_delete=models.CASCADE, related_name="publication")
+    request_id = models.UUIDField(unique=True)
+    fingerprint = models.CharField(max_length=64)
+    portal = models.CharField(max_length=16, blank=True)
+    waiting_for_registration = models.BooleanField(default=False)
