@@ -42,6 +42,7 @@ urlpatterns += [path("api/v1/academic-records/", include("academic_records.urls"
 urlpatterns += [path("api/v1/assessment-intelligence/", include("assessment_intelligence.urls"))]
 urlpatterns += [path("api/v1/exam-readiness/", include("exam_readiness.urls"))]
 urlpatterns += [path("api/v1/guardians/", include("guardian_portal.urls"))]
+urlpatterns += [path("api/v1/learner-intelligence/", include("learner_intelligence.urls"))]
 
 urlpatterns += [path("api/v1/platform/overview/", PlatformOverviewView.as_view(), name="platform-overview"),
                 path("api/v1/platform/exams/", PlatformExamsView.as_view(), name="platform-exams")]

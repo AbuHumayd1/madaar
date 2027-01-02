@@ -9,7 +9,7 @@ export function preferredPortalDestination(persona, hasWorkspace, hasCandidate, 
   return null
 }
 
-const staffRoutes = { students: 'candidates', staff: 'memberships', classes: 'groups', subjects: 'subjects', questions: 'questions', exams: 'assessments', submissions: 'submissions', results: 'results', reports: 'reports', 'report-cards': 'report_cards', guardians: 'parent_portal', settings: 'institution_settings', academic: 'institution_settings', 'academic-periods': 'institution_settings', 'teacher-assignments': 'institution_settings', enrolments: 'institution_settings' }
+const staffRoutes = { students: 'candidates', staff: 'memberships', classes: 'groups', subjects: 'subjects', questions: 'questions', exams: 'assessments', submissions: 'submissions', results: 'results', reports: 'reports', 'report-cards': 'report_cards', guardians: 'parent_portal', 'learner-intelligence': 'learner_intelligence', settings: 'institution_settings', academic: 'institution_settings', 'academic-periods': 'institution_settings', 'teacher-assignments': 'institution_settings', enrolments: 'institution_settings' }
 
 export function signInDestination(user, workspaces, from, hasCandidateAccess = false, selectedRole = null, isPlatformAdmin = false) {
   const hasWorkspace = workspaces.length > 0
@@ -31,7 +31,7 @@ export function signInDestination(user, workspaces, from, hasCandidateAccess = f
   const staffMatch = safePath && pathname.match(/^\/app(?:\/([a-z-]+))?\/?$/)
   const role = selectedRole || (workspaces.length === 1 ? workspaces[0].role : null)
   const staffReturn = hasWorkspace && staffMatch && (!staffMatch[1] || canAccessStaffCapability(role, staffRoutes[staffMatch[1]]))
-  const candidateReturn = safePath && hasCandidateAccess && /^\/student(?:\/(?:exams|results|report-cards|exam\/\d+))?\/?$/.test(pathname)
+  const candidateReturn = safePath && hasCandidateAccess && /^\/student(?:\/(?:exams|results|report-cards|learning|exam\/\d+))?\/?$/.test(pathname)
   const search = typeof from?.search === 'string' && from.search.startsWith('?') ? from.search : ''
   const hash = typeof from?.hash === 'string' && from.hash.startsWith('#') ? from.hash : ''
   if (staffReturn || candidateReturn) return `${pathname}${search}${hash}`

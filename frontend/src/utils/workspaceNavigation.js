@@ -95,5 +95,11 @@ export function navigationForWorkspace(role, mode, capabilities) {
   if (['institution_admin', 'platform_admin'].includes(role) && mode !== 'managed_exam' && capabilities?.parent_portal?.allowed === true) {
     groups.find(group => group.id === 'people')?.items.push(['/app/guardians', 'Guardians', 'أولياء الأمور', 'users', 'parent_portal'])
   }
+  if (['institution_admin', 'platform_admin'].includes(role) && mode !== 'managed_exam' && capabilities?.learner_intelligence?.allowed === true) {
+    const item = ['/app/learner-intelligence', 'Learner Intelligence', 'ذكاء التعلم', 'chart', 'learner_intelligence']
+    const insights = groups.find(group => group.id === 'insights')
+    if (insights) insights.items.push(item)
+    else groups.push({id:'learner-intelligence', label:['Insights','الرؤى'], items:[item]})
+  }
   return groups.filter(group => group.items.length)
 }

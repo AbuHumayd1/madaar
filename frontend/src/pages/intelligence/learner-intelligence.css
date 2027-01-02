@@ -1,0 +1,13 @@
+.li-shell{display:grid;gap:1rem;max-width:1050px;margin-inline:auto;color:var(--text-primary,inherit)}
+.li-shell h1,.li-shell h2,.li-shell p{margin:0}.li-shell h1{font-size:clamp(1.5rem,3vw,2rem)}.li-shell h2{font-size:1.14rem}
+.li-summary,.li-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.8rem}
+.li-summary article,.li-panel{border:1px solid var(--border-color,#a0a7b380);border-radius:12px;padding:1rem;display:grid;gap:.75rem;min-width:0}
+.li-summary article strong{font-size:1.9rem;line-height:1.1;font-variant-numeric:tabular-nums}.li-summary article span,.li-panel small{font-size:.85rem;opacity:.82}
+.li-header,.li-list li{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.li-list{list-style:none;margin:0;padding:0}.li-list li{border-top:1px solid var(--border-color,#a0a7b360);padding:.7rem 0;overflow-wrap:anywhere}.li-list li small{display:block;margin-top:.25rem}
+.li-score{display:grid;gap:.3rem;text-align:end}.li-state{font-size:.75rem;font-weight:600;padding:.25rem .5rem;border-radius:5px;background:#64748b20}.li-focus{background:#e9ab442e}.li-strong{background:#27946c25}
+.li-shell button{font:inherit;cursor:pointer;border:1px solid var(--border-color,#a0a7b380);border-radius:8px;padding:.6rem .85rem;background:transparent;color:inherit;min-height:40px}
+.li-shell button[aria-pressed=true],.li-form button{background:#254b70;color:white;border-color:#254b70}.li-shell button:disabled{opacity:.45;cursor:default}
+.li-shell input,.li-shell textarea{box-sizing:border-box;display:block;width:100%;max-width:100%;border:1px solid var(--border-color,#a0a7b380);border-radius:8px;padding:.65rem;font:inherit;background:transparent;color:inherit}
+.li-shell label{display:grid;gap:.35rem;font-size:.9rem}.li-form{display:grid;gap:.75rem}.li-form button{justify-self:start}.li-actions,.li-learner-list{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.li-learner-list button{text-align:start}.li-learner-list small{display:block}.li-actions-list li{align-items:flex-start}.li-actions-list p{margin-top:.35rem;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:500px){.li-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.li-summary article:last-child{grid-column:1/-1}.li-shell h2{font-size:1rem}.li-panel{padding:.8rem}.li-list li{gap:.5rem}.li-score{text-align:start}.li-actions{max-width:100%}}
