@@ -1,6 +1,5 @@
 from datetime import date
 
-from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts.models import User
@@ -168,7 +167,7 @@ class TeacherAssignmentAccessTests(APITestCase):
         self.assertEqual([row["id"] for row in roster.data["results"]], [self.unassigned_student.pk])
 
         attendance_path = "/api/v1/academic-operations/attendance/register/"
-        attendance_date = timezone.localdate().isoformat()
+        attendance_date = self.period.start_date.isoformat()
         register = teacher_client.post(
             attendance_path,
             {
